@@ -142,9 +142,9 @@ def print_schedule(title, t):
 
 def main():
     rng = np.random.default_rng(1)
-    N = 16
+    N = 16                                # try 32 or 64 too
     allok = True
-    print("Maths checks, N = 16")
+    print(f"Maths checks, N = {N}")
     x = rng.standard_normal(N) + 1j * rng.standard_normal(N)
     allok &= check("DIF graph = np.fft.fft (after undoing bit reversal)",
                    np.allclose(to_natural(dif_transform(x)), np.fft.fft(x)))
@@ -153,19 +153,21 @@ def main():
                    np.allclose(to_natural(dif_transform(X, inverse=True)), x))
 
     # cascade: real x, real h, short enough that circular = linear convolution
-    xs = rng.standard_normal(10); h = rng.standard_normal(7)
-    Xn = to_natural(dif_transform(np.pad(xs, (0, N - 10))))
-    Hn = np.fft.fft(np.pad(h, (0, N - 7)))
+    L, M = N - 6, 7                       # L + M - 1 = N, so the result just fits
+    xs = rng.standard_normal(L); h = rng.standard_normal(M)
+    Xn = to_natural(dif_transform(np.pad(xs, (0, N - L))))
+    Hn = np.fft.fft(np.pad(h, (0, N - M)))
     y = to_natural(dif_transform(Xn * Hn, inverse=True)).real
-    allok &= check("FFT -> x H -> IFFT = np.convolve (10 + 7 - 1 = 16 fits)",
+    allok &= check(f"FFT -> x H -> IFFT = np.convolve ({L} + {M} - 1 = {N} fits)",
                    np.allclose(y, np.convolve(xs, h)))
 
     fft_t, naive_t, asap_t = cascade_schedules(N)
-    print("\nTiming checks against Fig. 2 of the paper")
-    allok &= check("FFT schedule matches Fig. 2(a)", fft_t == PAPER_FIG2["FFT"])
-    allok &= check("naive IFFT matches Fig. 2(b)", naive_t == PAPER_FIG2["naive"])
-    allok &= check("ASAP IFFT matches Fig. 2(c)", asap_t == PAPER_FIG2["ASAP"])
-    print_schedule("FFT (cycle each butterfly fires, label 0..7)", fft_t)
+    if N == 16:                           # the paper only gives cycle numbers for N = 16
+        print("\nTiming checks against Fig. 2 of the paper")
+        allok &= check("FFT schedule matches Fig. 2(a)", fft_t == PAPER_FIG2["FFT"])
+        allok &= check("naive IFFT matches Fig. 2(b)", naive_t == PAPER_FIG2["naive"])
+        allok &= check("ASAP IFFT matches Fig. 2(c)", asap_t == PAPER_FIG2["ASAP"])
+    print_schedule(f"FFT (cycle each butterfly fires, label 0..{N // 2 - 1})", fft_t)
     print_schedule("Naive IFFT", naive_t)
     print_schedule("ASAP IFFT (the paper's design)", asap_t)
 
