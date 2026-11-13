@@ -3,15 +3,17 @@
 //   iverilog -g2012 -o sim_stage tb/tb_stage.v rtl/stage.v rtl/butterfly.v rtl/cmult.v && vvp sim_stage
 `timescale 1ns/1ps
 module tb_stage;
-  localparam W     = 17;
-  localparam N     = 16;
-  localparam LINES = 11 * N / 2;     // 88
+  localparam W      = 17;
+  localparam N      = 16;
+  localparam TW_W   = 16;
+  localparam FRAMES = 11;                    // must match test_frames() in fft_fixed.py
+  localparam LINES  = FRAMES * N / 2;        // 88 for N = 16
 
-  reg  signed [W-1:0] a_re, a_im, b_re, b_im;
-  reg  [2:0]          k;
-  wire signed [W-1:0] top_re, top_im, bot_re, bot_im;
+  reg  signed [W-1:0]      a_re, a_im, b_re, b_im;
+  reg  [$clog2(N/2)-1:0]   k;
+  wire signed [W-1:0]      top_re, top_im, bot_re, bot_im;
 
-  stage #(.W(W), .SHIFT(1), .INV(0), .N(N),
+  stage #(.W(W), .SHIFT(1), .INV(0), .N(N), .TW_W(TW_W),
           .TW_FILE("vectors/twiddle_A_N16.mem")) dut (
     .a_re(a_re), .a_im(a_im), .b_re(b_re), .b_im(b_im), .k(k),
     .top_re(top_re), .top_im(top_im), .bot_re(bot_re), .bot_im(bot_im));
@@ -27,7 +29,7 @@ module tb_stage;
     for (i = 0; i < LINES; i = i + 1) begin
       a_re = vin[4*i];   a_im = vin[4*i+1];
       b_re = vin[4*i+2]; b_im = vin[4*i+3];
-      k    = i % (N/2);                  // stage A: butterfly A_i uses W^i
+      k    = i % (N/2);                      // stage A: butterfly A_i uses W^i
       #1;
       if (top_re !== vout[4*i]   || top_im !== vout[4*i+1] ||
           bot_re !== vout[4*i+2] || bot_im !== vout[4*i+3]) begin
