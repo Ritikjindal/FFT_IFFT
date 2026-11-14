@@ -20,6 +20,8 @@ It writes these files into vectors/:
   hmul_out_N16.hex     Y = X * H, same order as fft_out (17 bits)
   reoc_out_N16.hex     (Y_j, Y_j+N/2) for j = 0 .. N/2-1: naive IFFT stage A input (17 bits)
   naive_out_N16.hex    naive IFFT output, in the order its stage D makes it (16 bits)
+  timing_N16.hex       cycle at which line 0 of fft_out, reoc_out, naive_out and
+                       cascade_out appears, from fft_model.schedule() (not the paper)
 Every .hex line is four hex fields: top_re top_im bot_re bot_im
 (two fields for the .mem file). Negative numbers are two's complement.
 Width: values inside the cascade are DATA_BITS = 17 bits (5 hex digits).
@@ -33,7 +35,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from fft_model import butterflies, twiddle_index, bitrev, dif_transform, to_natural
+from fft_model import butterflies, twiddle_index, bitrev, dif_transform, to_natural, cascade_schedules
 
 MAXV, MINV = 32767, -32768                       # 16-bit limits: ports and ROMs
 DATA_BITS = 17                                   # inside width: 16 + 1 guard bit
@@ -285,6 +287,33 @@ def main(N=16):
     natural = all(bitrev(last[m][0], n) == j for j, m in enumerate(run))
     allok &= check("ASAP output comes out as (y0, y_N/2), (y1, ...), natural order", natural)
 
+    # ---- 4c. timing: the cycle at which line 0 of each file appears, from OUR schedule.
+    # fft_model.schedule() follows the data dependencies through the graph, so these
+    # numbers come from our model, not from a formula in the paper. Cycle 0 = the
+    # first input line into fft.v. The testbenches measure the RTL and must hit these.
+    fft_t, naive_t, asap_t = cascade_schedules(N)
+    first = [
+        ("fft_out / hmul_out line 0 (FFT stage D, label 0)",     fft_t[-1][0]),
+        ("reoc_out line 0 (naive IFFT stage A, label 0)",        naive_t[0][0]),
+        ("naive_out line 0 (naive IFFT stage D, label 0)",       naive_t[-1][0]),
+        ("cascade_out line 0 (ASAP IFFT stage D, first slot)",   asap_t[-1][run[0]]),
+    ]
+    # the testbenches look for one offset per file, which only works if every
+    # file's lines come out on consecutive cycles. Check that here.
+    one_per_cycle = (
+        all(fft_t[-1][m] == fft_t[-1][0] + m for m in range(half)) and
+        all(naive_t[0][j] == naive_t[0][0] + j for j in range(half)) and
+        all(naive_t[-1][m] == naive_t[-1][0] + m for m in range(half)) and
+        all(asap_t[-1][run[m]] == asap_t[-1][run[0]] + m for m in range(half)))
+    allok &= check("every file comes out one line per cycle (one offset per file is enough)", one_per_cycle)
+    with open(P("timing"), "w") as f:
+        f.write(f"// first-output cycles for N = {N}, from fft_model.schedule() (our model, not the paper)\n")
+        f.write("// one value per line, hex. Cycle 0 = first input line into fft.v\n")
+        for what, cyc in first:
+            f.write(f"{cyc:04x}   // {cyc:5d}: {what}\n")
+    for what, cyc in first:
+        print(f"  timing  cycle {cyc:5d}  {what}")
+
     # ---- 5. round trip on the files
     def read_hex(path, bits=DATA_BITS):
         rows = []
@@ -298,7 +327,7 @@ def main(N=16):
     print(f"\nFiles written to vectors/ for N = {N}:")
     stage_files = [f"stage{L}_{d}" for L in letters for d in ("in", "out")]
     for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom", "cascade_out",
-                               "hmul_out", "reoc_out", "naive_out"]:
+                               "hmul_out", "reoc_out", "naive_out", "timing"]:
         print("   ", os.path.basename(P(name)))
     print("\nFirst stage A line:", open(P("stageA_in")).readline().strip(),
           "->", open(P("stageA_out")).readline().strip())

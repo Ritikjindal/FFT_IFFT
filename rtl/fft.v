@@ -2,6 +2,8 @@
 // 2-parallel radix-2 DIF FFT (Parhi / Ayinala folding, Fig. 2(a) and Fig. 3).
 // Input: 2 samples per cycle, 16-bit, in the order of conventions.md.
 // Output: 2 bins per cycle, 17-bit, bit-reversed order, one butterfly per cycle.
+// out_lab: label m of the stage D butterfly whose result is on the outputs now
+// (0 .. N/2-1, 0 on the first line of every frame). hmul.v uses it as its ROM address.
 // Timing assumption: the first input arrives on the first cycle after reset,
 // and frames follow back to back.
 module fft #(
@@ -15,6 +17,7 @@ module fft #(
     input                 in_valid,
     input  signed [15:0]  in_top_re, in_top_im, in_bot_re, in_bot_im,
     output                out_valid,
+    output [$clog2(N/2)-1:0] out_lab,                 // stage D label of the current output
     output signed [W-1:0] out_top_re, out_top_im, out_bot_re, out_bot_im
 );
     localparam S  = $clog2(N);                        // number of stages: 4
@@ -40,6 +43,9 @@ module fft #(
     reg [LAT-1:0] vpipe;
     always @(posedge clk) vpipe <= rst ? {LAT{1'b0}} : {vpipe[LAT-2:0], in_valid};
     assign out_valid = vpipe[LAT-1];
+
+    // ---------------- out_lab: the same label stage D computes (g[S-1].lab), from the same counter
+    assign out_lab = cnt - LAT;
 
     // ---------------- data between blocks: x = into stage s, y = out of stage s
     wire signed [W-1:0] xt_re [0:S-1];  wire signed [W-1:0] xt_im [0:S-1];
