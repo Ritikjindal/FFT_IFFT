@@ -11,6 +11,7 @@ Run:  python3 model/fft_fixed.py          (N = 16)
 It writes these files into vectors/:
   stageA_in_N16.hex    stage A inputs, one butterfly per line: x_i, x_{i+N/2}
   stageA_out_N16.hex   stage A outputs, one butterfly per line: top, bottom
+  stageB_in ... stageD_out   the same for every later stage (A to F for N = 64)
   twiddle_A_N16.mem    stage A twiddles W^0 .. W^(N/2-1), one per line: re im
   fft_in_N16.hex       full FFT input, in arrival order (2 samples per cycle)
   fft_out_N16.hex      full FFT output, in the order it leaves stage D
@@ -193,7 +194,11 @@ def main(N=16):
     print(f"Fixed-point FFT, N = {N}, {len(frames)} test frames")
 
     # ---- 2. FFT on every frame
-    stageA_in, stageA_out, fft_in, fft_out = [], [], [], []
+    n_stages = int(math.log2(N))
+    letters = "ABCDEFGHIJ"[:n_stages]              # A, B, C, D for N = 16
+    stage_in  = {L: [] for L in letters}           # every butterfly's inputs, per stage
+    stage_out = {L: [] for L in letters}           # every butterfly's outputs, per stage
+    fft_in, fft_out = [], []
     last = butterflies(N)[-1]                # stage D fires in label order 0..N/2-1
     for name, xq, min_db in frames:
         Xpos, trace = dif_fixed(xq)
@@ -206,18 +211,20 @@ def main(N=16):
             allok &= check(f"{name:28s} fixed vs float: {snr:6.1f} dB (need {min_db})", snr > min_db)
         else:
             print(f"  ----  {name:28s} out of range on purpose, only tests saturation")
-        ins, outs = trace[0]
-        stageA_in += ins; stageA_out += outs
+        for s, L in enumerate(letters):            # trace[s] = (inputs, outputs) of stage s
+            ins, outs = trace[s]
+            stage_in[L] += ins; stage_out[L] += outs
         for c in range(half):                # conventions.md input order
             top = c if c < N // 4 else c + N // 4
             fft_in.append((xq[top], xq[top + N // 4]))
         fft_out += [(Xpos[a], Xpos[b]) for a, b in last]
-    write_pairs(P("stageA_in"), stageA_in)
-    write_pairs(P("stageA_out"), stageA_out)
+    for L in letters:
+        write_pairs(P(f"stage{L}_in"), stage_in[L])
+        write_pairs(P(f"stage{L}_out"), stage_out[L])
     write_twiddles(P("twiddle_A"), N, range(half))
     write_pairs(P("fft_in"), fft_in, fmt=h16)          # the input port is 16 bits
     write_pairs(P("fft_out"), fft_out)
-    outs = stageA_out
+    outs = stage_out["A"]
 
     # the cascade check below uses the first random frame
     xq = frames[0][1]
@@ -265,7 +272,8 @@ def main(N=16):
     allok &= check("stageA_out file reads back identical", read_hex(P("stageA_out")) == outs)
 
     print(f"\nFiles written to vectors/ for N = {N}:")
-    for name in ["stageA_in", "stageA_out", "twiddle_A", "fft_in", "fft_out", "h_rom", "cascade_out"]:
+    stage_files = [f"stage{L}_{d}" for L in letters for d in ("in", "out")]
+    for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom", "cascade_out"]:
         print("   ", os.path.basename(P(name)))
     print("\nFirst stage A line:", open(P("stageA_in")).readline().strip(),
           "->", open(P("stageA_out")).readline().strip())
