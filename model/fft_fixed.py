@@ -17,12 +17,15 @@ It writes these files into vectors/:
   fft_out_N16.hex      full FFT output, in the order it leaves stage D
   h_rom_N16.hex        H, stored in the FFT output order, one pair per line
   cascade_out_N16.hex  final output y, in the order the ASAP IFFT produces it
+  hmul_out_N16.hex     Y = X * H, same order as fft_out (17 bits)
+  reoc_out_N16.hex     (Y_j, Y_j+N/2) for j = 0 .. N/2-1: naive IFFT stage A input (17 bits)
+  naive_out_N16.hex    naive IFFT output, in the order its stage D makes it (16 bits)
 Every .hex line is four hex fields: top_re top_im bot_re bot_im
 (two fields for the .mem file). Negative numbers are two's complement.
 Width: values inside the cascade are DATA_BITS = 17 bits (5 hex digits).
-Port and ROM values are 16 bits (4 hex digits): fft_in, h_rom, twiddle, cascade_out.
-The stage A and FFT files hold all test frames back to back (see test_frames),
-including every corner case. The Verilog must match every line exactly.
+Port and ROM values are 16 bits (4 hex digits): fft_in, h_rom, twiddle, cascade_out, naive_out.
+The stage A, FFT and naive cascade files hold all test frames back to back
+(see test_frames), including every corner case. The Verilog must match every line exactly.
 """
 import math
 import os
@@ -255,6 +258,27 @@ def main(N=16):
     nsat = sum(1 for p, q in zip(yinside, ypos) for c, d in zip(p, q) if c != d)
     allok &= check(f"no outputs clipped at the 16-bit port ({nsat} found)", nsat == 0)
 
+    # ---- 4b. naive cascade vectors, every frame back to back
+    # One file per block boundary, so a failing testbench points at one block.
+    hmul_out, reoc_out, naive_out = [], [], []
+    for _, xf, _ in frames:
+        Xf, _ = dif_fixed(xf)
+        Yf = [cmult_q15(*Xf[p], *Hq[bitrev(p, n)]) for p in range(N)]
+        hmul_out += [(Yf[a], Yf[b]) for a, b in last]               # FFT output order
+        Ynat_f = [Yf[bitrev(k, n)] for k in range(N)]
+        reoc_out += [(Ynat_f[j], Ynat_f[j + half]) for j in range(half)]
+        yin_f, _ = dif_fixed(Ynat_f, inverse=True, shift=False)
+        yport = [(sat16(r), sat16(i)) for r, i in yin_f]
+        naive_out += [(yport[a], yport[b]) for a, b in last]        # stage D label order
+    write_pairs(P("hmul_out"), hmul_out)
+    write_pairs(P("reoc_out"), reoc_out)
+    write_pairs(P("naive_out"), naive_out, fmt=h16)
+    # stage D's pair (2m, 2m+1) holds bins (j, j + N/2): REOC moves whole lines, never lanes
+    allok &= check("every FFT output line is already a (Y_j, Y_j+N/2) pair",
+                   all(bitrev(b, n) == bitrev(a, n) + half for a, b in last))
+    allok &= check("naive_out frame 0 matches the cascade result above",
+                   naive_out[:half] == [(ypos[a], ypos[b]) for a, b in last])
+
     # output in the order the ASAP IFFT produces it: stage D runs in bit-reversed label order
     run = [bitrev(i, n - 1) for i in range(half)]
     write_pairs(P("cascade_out"), [(ypos[last[m][0]], ypos[last[m][1]]) for m in run], fmt=h16)
@@ -273,7 +297,8 @@ def main(N=16):
 
     print(f"\nFiles written to vectors/ for N = {N}:")
     stage_files = [f"stage{L}_{d}" for L in letters for d in ("in", "out")]
-    for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom", "cascade_out"]:
+    for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom", "cascade_out",
+                               "hmul_out", "reoc_out", "naive_out"]:
         print("   ", os.path.basename(P(name)))
     print("\nFirst stage A line:", open(P("stageA_in")).readline().strip(),
           "->", open(P("stageA_out")).readline().strip())
