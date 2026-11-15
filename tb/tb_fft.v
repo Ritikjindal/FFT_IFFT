@@ -4,7 +4,7 @@
 // written by fft_fixed.py from fft_model.schedule()). The paper's number is only
 // printed next to it for comparison. Line counts come from the vector files.
 // Run from the repo root:
-//   iverilog -g2012 -o sim_fft tb/tb_fft.v rtl/fft.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_fft
+//   iverilog -g2012 -o sim_fft tb/tb_fft.v rtl/fft.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_fft
 `timescale 1ns/1ps
 module tb_fft;
   localparam N       = 16;

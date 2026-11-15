@@ -8,7 +8,7 @@
 //           Both outputs are recorded and both latencies measured. hmul must
 //           add exactly 0 cycles to what the FFT measures. This tests out_lab.
 // Run from the repo root:
-//   iverilog -g2012 -o sim_hmul tb/tb_hmul.v rtl/hmul.v rtl/fft.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_hmul
+//   iverilog -g2012 -o sim_hmul tb/tb_hmul.v rtl/hmul.v rtl/fft.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_hmul
 `timescale 1ns/1ps
 module tb_hmul;
   localparam N       = 16;

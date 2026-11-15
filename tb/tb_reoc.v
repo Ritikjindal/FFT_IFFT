@@ -7,7 +7,7 @@
 //   Both parts also check REOC's out_lab: on output line i it must read
 //   i mod N/2, because the naive IFFT will use it as its stage A label.
 // Run from the repo root:
-//   iverilog -g2012 -o sim_reoc tb/tb_reoc.v rtl/reoc.v rtl/hmul.v rtl/fft.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_reoc
+//   iverilog -g2012 -o sim_reoc tb/tb_reoc.v rtl/reoc.v rtl/hmul.v rtl/fft.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_reoc
 `timescale 1ns/1ps
 module tb_reoc;
   localparam N       = 16;

@@ -6,6 +6,8 @@
 // (0 .. N/2-1, 0 on the first line of every frame). hmul.v uses it as its ROM address.
 // Timing assumption: the first input arrives on the first cycle after reset,
 // and frames follow back to back.
+// This wrapper prepares the inputs and controls validity. core.v contains
+// the processing stages and their interstage DSDs.
 module fft #(
     parameter N       = 16,                           // FFT size
     parameter W       = 17,                           // inside data width
@@ -44,14 +46,9 @@ module fft #(
     always @(posedge clk) vpipe <= rst ? {LAT{1'b0}} : {vpipe[LAT-2:0], in_valid};
     assign out_valid = vpipe[LAT-1];
 
-    // ---------------- out_lab: the same label stage D computes (g[S-1].lab), from the same counter
-    assign out_lab = cnt - LAT;
-
-    // ---------------- data between blocks: x = into stage s, y = out of stage s
-    wire signed [W-1:0] xt_re [0:S-1];  wire signed [W-1:0] xt_im [0:S-1];
-    wire signed [W-1:0] xb_re [0:S-1];  wire signed [W-1:0] xb_im [0:S-1];
-    wire signed [W-1:0] yt_re [0:S-1];  wire signed [W-1:0] yt_im [0:S-1];
-    wire signed [W-1:0] yb_re [0:S-1];  wire signed [W-1:0] yb_im [0:S-1];
+    // ---------------- stage A inputs and label, supplied to the shared core
+    wire signed [W-1:0] prep_top_re, prep_top_im, prep_bot_re, prep_bot_im;
+    wire [CB-1:0] stage_a_lab = cnt - start_of(0);
 
     // ---------------- input port: 16 bits -> 17 bits (sign extension)
     wire signed [W-1:0] it_re = {{(W-16){in_top_re[15]}}, in_top_re};
@@ -63,36 +60,17 @@ module fft #(
     dsd #(.W(W), .D(N/4)) pre (
         .clk(clk), .rst(rst), .swap(cnt[S-2]),        // crossed while arrival cycle bit is 1
         .in_top_re(it_re), .in_top_im(it_im), .in_bot_re(ib_re), .in_bot_im(ib_im),
-        .out_top_re(xt_re[0]), .out_top_im(xt_im[0]),
-        .out_bot_re(xb_re[0]), .out_bot_im(xb_im[0]));
+        .out_top_re(prep_top_re), .out_top_im(prep_top_im),
+        .out_bot_re(prep_bot_re), .out_bot_im(prep_bot_im));
 
-    // ---------------- the stages, and the DSD after each one
-    genvar s;
-    generate
-        for (s = 0; s < S; s = s + 1) begin : g
-            localparam integer ST   = start_of(s);    // 4, 8, 10, 11
-            localparam integer SPAN = N >> (s + 1);   // pair distance: 8, 4, 2, 1
-
-            wire [CB-1:0] lab = cnt - ST;             // which butterfly stage s runs now
-            wire [CB-1:0] k   = (lab & (SPAN - 1)) << s;   // k = (label mod span) * 2^s
-
-            stage #(.W(W), .SHIFT(1), .INV(0), .N(N), .TW_W(TW_W), .TW_FILE(TW_FILE)) st (
-                .a_re(xt_re[s]), .a_im(xt_im[s]), .b_re(xb_re[s]), .b_im(xb_im[s]), .k(k),
-                .top_re(yt_re[s]), .top_im(yt_im[s]), .bot_re(yb_re[s]), .bot_im(yb_im[s]));
-
-            if (s < S - 1) begin : link
-                localparam integer D = N >> (s + 2);  // DSD sizes: 4, 2, 1
-                dsd #(.W(W), .D(D)) dl (
-                    .clk(clk), .rst(rst), .swap(lab[$clog2(D)]),   // your Q2 rule
-                    .in_top_re(yt_re[s]), .in_top_im(yt_im[s]),
-                    .in_bot_re(yb_re[s]), .in_bot_im(yb_im[s]),
-                    .out_top_re(xt_re[s+1]), .out_top_im(xt_im[s+1]),
-                    .out_bot_re(xb_re[s+1]), .out_bot_im(xb_im[s+1]));
-            end
-        end
-    endgenerate
-
-    // ---------------- output: straight from the last stage
-    assign out_top_re = yt_re[S-1];  assign out_top_im = yt_im[S-1];
-    assign out_bot_re = yb_re[S-1];  assign out_bot_im = yb_im[S-1];
+    // ---------------- shared stage chain, configured for the forward FFT
+    // core uses offsets from stage A, so its stage labels and output label
+    // are identical to the old cnt - start_of(s) calculation.
+    core #(.N(N), .W(W), .SHIFT(1), .INV(0), .TW_W(TW_W), .TW_FILE(TW_FILE)) datapath (
+        .clk(clk), .rst(rst), .in_lab(stage_a_lab),
+        .in_top_re(prep_top_re), .in_top_im(prep_top_im),
+        .in_bot_re(prep_bot_re), .in_bot_im(prep_bot_im),
+        .out_lab(out_lab),
+        .out_top_re(out_top_re), .out_top_im(out_top_im),
+        .out_bot_re(out_bot_re), .out_bot_im(out_bot_im));
 endmodule
