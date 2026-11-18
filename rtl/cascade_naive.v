@@ -11,26 +11,28 @@ module cascade_naive #(
     parameter W       = 17,
     parameter TW_W    = 16,
     parameter HW      = 16,
-    parameter TW_FILE = "vectors/twiddle_A_N16.mem",
-    parameter H_FILE  = "vectors/h_rom_N16.hex"
+    parameter TW_FILE = "", // empty selects the project twiddle ROM for N
+    parameter H_FILE  = ""  // empty selects the project filter ROM for N
 ) (
     input                clk,
     input                rst,
     input                in_valid,
     input  signed [15:0] in_top_re, in_top_im, in_bot_re, in_bot_im,
     output               out_valid,
-    output signed [15:0] out_top_re, out_top_im, out_bot_re, out_bot_im
+    output signed [15:0] out_top_re, out_top_im, out_bot_re, out_bot_im,
+    output               fft_valid,
+    output [4*W-1:0]     fft_pair
 );
     localparam P  = N/2;
     localparam CB = $clog2(P);
 
     // Sum the core's interstage DSD delays, excluding the FFT pre-DSD.
-    function integer core_latency;
+    function integer core_latency(input integer size);
         integer s;
         begin
             core_latency = 0;
-            for (s = 0; s < $clog2(N)-1; s = s + 1)
-                core_latency = core_latency + (N >> (s+2));
+            for (s = 0; s < $clog2(size)-1; s = s + 1)
+                core_latency = core_latency + (size >> (s+2));
         end
     endfunction
 
@@ -44,24 +46,24 @@ module cascade_naive #(
     endfunction
 
     // Same dependency constraint as reoc.v: C+j must be >= bitrev(j).
-    function integer reorder_latency;
+    function integer reorder_latency(input integer pairs);
         integer j;
         begin
             reorder_latency = 0;
-            for (j = 0; j < P; j = j + 1)
+            for (j = 0; j < pairs; j = j + 1)
                 if (brev(j)-j > reorder_latency) reorder_latency = brev(j)-j;
         end
     endfunction
 
-    localparam FFT_LAT       = N/4 + core_latency();
-    localparam REOC_LAT      = reorder_latency();
-    localparam IFFT_LAT      = core_latency();
+    localparam FFT_LAT       = N/4 + core_latency(N);
+    localparam REOC_LAT      = reorder_latency(P);
+    localparam IFFT_LAT      = core_latency(N);
     localparam AFTER_FFT_LAT = REOC_LAT + IFFT_LAT;
     localparam LAT           = FFT_LAT + AFTER_FFT_LAT;
 
-    wire fft_valid;
     wire [CB-1:0] fft_lab, reoc_lab, ifft_lab;
     wire signed [W-1:0] ft_re, ft_im, fb_re, fb_im;
+    assign fft_pair = {ft_re, ft_im, fb_re, fb_im};
     wire signed [W-1:0] ht_re, ht_im, hb_re, hb_im;
     wire signed [W-1:0] rt_re, rt_im, rb_re, rb_im;
 

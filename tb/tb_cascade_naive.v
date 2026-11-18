@@ -3,17 +3,16 @@
 // vvp sim_cascade
 // Optional +CAPTURE=<file> saves the first run's measured output for software checks.
 // All file lengths and expected timings come from vectors, not paper constants.
-// Other sizes (16 .. 1024): pass N and both ROM paths, e.g. for N = 256
-//   -Ptb_cascade_naive.N=256 -Ptb_cascade_naive.TW_FILE=\"vectors/twiddle_A_N256.mem\"
-//   -Ptb_cascade_naive.H_FILE=\"vectors/h_rom_N256.hex\"
+// Select a project size with e.g. -Ptb_cascade_naive.N=256.
+// Optional TW_FILE and H_FILE parameters override the corresponding ROMs.
 // The vectors for that N must exist: python3 model/fft_fixed.py 256
 // Test twice: cold start, then reset during an active stream and restart with
 // the input frames rotated. The latter checks stale REOC data and valid flushing.
 `timescale 1ns/1ps
 module tb_cascade_naive;
     parameter N       = 16;
-    parameter TW_FILE = "vectors/twiddle_A_N16.mem"; // change both ROM paths with N
-    parameter H_FILE  = "vectors/h_rom_N16.hex";
+    parameter TW_FILE = "";
+    parameter H_FILE  = "";
     localparam W = 17;
     localparam P = N/2;
     localparam CB = $clog2(P);
@@ -38,6 +37,7 @@ module tb_cascade_naive;
     reg [CB-1:0] lf [0:MAXL+MAXD-1], lr [0:MAXL+MAXD-1], ly [0:MAXL+MAXD-1];
     reg cv [0:MAXL+MAXD-1], fv [0:MAXL+MAXD-1];
     reg [8*128-1:0] fin, ff, fh, fr, fy, ftim;
+    reg [8*128-1:0] tw_path, h_path;
     reg [8*512-1:0] capture_name;
     integer capture_fd = 0;
     integer lines, nf, nh, nr, ny, ntw, nrom, i, c;
@@ -172,7 +172,11 @@ module tb_cascade_naive;
         $sformat(ftim, "vectors/timing_N%0d.hex", N);
         count_lines(fin, lines); count_lines(ff, nf); count_lines(fh, nh);
         count_lines(fr, nr); count_lines(fy, ny);
-        count_lines(TW_FILE, ntw); count_lines(H_FILE, nrom);
+        $sformat(tw_path, "vectors/twiddle_A_N%0d.mem", N);
+        $sformat(h_path, "vectors/h_rom_N%0d.hex", N);
+        if (TW_FILE != "") tw_path = TW_FILE;
+        if (H_FILE != "") h_path = H_FILE;
+        count_lines(tw_path, ntw); count_lines(h_path, nrom);
         if (lines <= 0 || lines % P != 0 || lines > MAXL || nf != lines || nh != lines || nr != lines ||
             ny != lines || ntw != P || nrom != P) $fatal(1, "Vector sizes do not fit N=%0d", N);
         $readmemh(fin, vin, 0, 4*lines-1); $readmemh(ff, vf, 0, 4*lines-1);

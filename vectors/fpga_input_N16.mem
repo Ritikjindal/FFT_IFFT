@@ -1,0 +1,10 @@
+// Frame 0 of fft_in_N16.hex. One 64-bit word per input clock.
+// From MSB to LSB: top_re, top_im, bot_re, bot_im (signed 16-bit Q1.15).
+650ffd240f264466
+20148b343fe864ff
+aef7b1caf8f2f9f9
+3c89fbcb6f7e1f97
+6f4e1961d395d128
+a8e9f7d4ab07f871
+bb300ed6a53001c9
+3a8ade73017c5f1f

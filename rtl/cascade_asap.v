@@ -12,11 +12,13 @@ module cascade_asap #(
     input clk, rst, in_valid,
     input signed [15:0] in_top_re, in_top_im, in_bot_re, in_bot_im,
     output out_valid,
-    output signed [15:0] out_top_re, out_top_im, out_bot_re, out_bot_im
+    output signed [15:0] out_top_re, out_top_im, out_bot_re, out_bot_im,
+    output fft_valid,
+    output [4*W-1:0] fft_pair
 );
-    wire fft_valid;
     wire [$clog2(N/2)-1:0] slot;
     wire signed [W-1:0] ft_re, ft_im, fb_re, fb_im;
+    assign fft_pair = {ft_re, ft_im, fb_re, fb_im};
     wire signed [W-1:0] ht_re, ht_im, hb_re, hb_im;
 
     // An empty H_FILE lets hmul pick the project ROM for N.
