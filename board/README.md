@@ -1,11 +1,20 @@
 # Capture the 16-point FFT and IFFT on ZedBoard
 
-A button press runs one stored frame. Programmable logic records eight FFT pairs
-and eight final IFFT pairs in independent memories. The ARM application reads
-both through AXI GPIO and sends one text frame over the onboard USB-UART.
-The laptop saves it and compares it to the first frame of the matching model
-files. Each build contains one cascade. Capture hardware and the AXI interface
-contribute to whole-design utilization.
+A button press plays every model frame (11 frames, 88 pairs) back to back into
+the cascade. Programmable logic checks every FFT pair and every final IFFT pair
+against the model, and checks on every clock that each valid signal is high
+exactly when the model says it should be. The expected cycles and the row count
+come from `vectors/fpga_info_N16.mem`, not from the RTL. LD0 (pass) and LD1
+(fail) show the result.
+
+It also records the first frame (eight FFT pairs and eight final IFFT pairs) in
+independent memories. The ARM application reads both through AXI GPIO and sends
+one text frame over the onboard USB-UART. The laptop saves it and compares it to
+the first frame of the matching model files. Each build contains one cascade.
+Capture hardware and the AXI interface contribute to whole-design utilization.
+
+All `vectors/fpga_*_N16.mem` files are written by `model/fft_fixed.py`. Run
+`python model/fft_fixed.py 16` after any model change and before building.
 
 ## Build and program
 
@@ -38,10 +47,10 @@ contribute to whole-design utilization.
    ```
 
 Use a fresh output filename for each run. The receiver waits up to 60 seconds
-for activity. LD0/LD1 show the hardware data and timing result. A complete
-failed frame is also saved, with mismatches reported on the laptop. An
-incomplete frame is rejected. A new press while the previous frame is held
-for readout is ignored. Re-arm the receiver before each new press.
+for activity. LD0/LD1 show the hardware data and timing result over all
+frames. A complete failed frame is also saved, with mismatches reported on the
+laptop. An incomplete frame is rejected. A new press while the previous frame
+is held for readout is ignored. Re-arm the receiver before each new press.
 
 ## Read the text file
 
@@ -60,7 +69,8 @@ a simulation source. Place the repository's `vectors/` directory in the
 simulation working directory. Select `tb_zedboard_capture` for ASAP or
 `tb_zedboard_capture_naive` for Naive and run until completion. Each top
 exercises two acquisitions, holds an unread frame across another button press,
-and acknowledges it before the next acquisition.
+and acknowledges it before the next acquisition. Expect a harmless
+"Not enough words in the file" warning: the ROMs have room for 16 frames.
 
 The testbench writes `capture_asap_sim.txt` or `capture_naive_sim.txt` in
 the simulator working directory. To verify the simulated data with the
@@ -69,3 +79,11 @@ same parser as hardware:
 ```powershell
 python board/receive_capture.py --input path/to/capture_asap_sim.txt --output checked_asap.txt
 ```
+
+## Other sizes
+
+`zedboard_capture_top` and `zedboard_selftest_top` take a parameter `N`
+(16 to 1024) and load the matching `fpga_*_N<N>.mem` files. The LED self-test
+works at any of these sizes. The processor readout path (`create_capture_project.tcl`
+GPIO width 7, `capture_main.c`, `receive_capture.py`) is written for N = 16;
+at another N the control word is `log2(N/2) + 4` bits wide.

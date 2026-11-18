@@ -20,6 +20,8 @@ It writes these files into vectors/:
   asap_out_N16.hex     all frames in ASAP order: row j pairs y[j] with y[j+N/2]
   timing_N16.hex       cycle at which line 0 of fft_out, reoc_out, naive_out and
                        asap_out appears, from fft_model.schedule() (not the paper)
+It also writes the board self-test ROMs fpga_{input,fft_out,asap_out,naive_out,info}_N16.mem
+(every frame, one packed pair per line) for rtl/zedboard_capture_top.v.
 With --stage-vectors, it also writes stage<L>_{in,out} and asap_stage<L>_out
 files for the individual stage testbenches.
 Every .hex line is four hex fields: top_re top_im bot_re bot_im
@@ -335,6 +337,39 @@ def main(N=16, stage_vectors=False):
     for what, cyc in first:
         print(f"  timing  cycle {cyc:5d}  {what}")
 
+    # ---- 4d. board self-test ROMs for rtl/zedboard_capture_top.v, every frame back to back.
+    # One packed word per clock (top_re, top_im, bot_re, bot_im, MSB first), so a
+    # Verilog $readmemh loads a whole pair per address. fpga_info holds the row count
+    # and the first-output cycles from the schedule above, so the board wrapper has
+    # no expected number typed into it.
+    def pack(pair, bits):
+        mask, word = (1 << bits) - 1, 0
+        for v in (pair[0][0], pair[0][1], pair[1][0], pair[1][1]):
+            word = (word << bits) | (v & mask)
+        return format(word, f"0{(4 * bits + 3) // 4}x")
+
+    def write_fpga(name, rows, bits, source):
+        with open(os.path.join(out_dir, f"fpga_{name}_N{N}.mem"), "w") as f:
+            f.write(f"// {source} for N = {N}, packed: {len(rows) // half} frames x {half} pairs, from model/fft_fixed.py\n")
+            f.write(f"// one {4 * bits}-bit word per clock: top_re, top_im, bot_re, bot_im ({bits}-bit two's complement)\n")
+            for r in rows:
+                f.write(pack(r, bits) + "\n")
+
+    write_fpga("input", fft_in, 16, "fft_in")
+    write_fpga("fft_out", fft_out, DATA_BITS, "fft_out")
+    write_fpga("asap_out", asap_out, 16, "asap_out")
+    write_fpga("naive_out", naive_out, 16, "naive_out")
+    info = [(len(fft_in), "rows: every frame back to back"),
+            (first[0][1], "cycle of the first FFT output (timing line 0)"),
+            (first[3][1], "cycle of the first ASAP output (timing line 3)"),
+            (first[2][1], "cycle of the first naive output (timing line 2)")]
+    with open(os.path.join(out_dir, f"fpga_info_N{N}.mem"), "w") as f:
+        f.write(f"// board self-test parameters for N = {N}, from model/fft_fixed.py and its schedule\n")
+        for value, what in info:
+            f.write(f"{value:04x}   // {value:5d}: {what}\n")
+    allok &= check("board ROMs hold every frame of fft_in, fft_out, asap_out and naive_out",
+                   all(len(x) == len(frames) * half for x in (fft_in, fft_out, asap_out, naive_out)))
+
     # ---- 5. round trip on the files
     def read_hex(path, bits=DATA_BITS):
         rows = []
@@ -355,6 +390,8 @@ def main(N=16, stage_vectors=False):
     for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom",
                                "hmul_out", "reoc_out", "naive_out", "asap_out", *inverse_stage_files, "timing"]:
         print("   ", os.path.basename(P(name)))
+    for name in ("input", "fft_out", "asap_out", "naive_out", "info"):
+        print("    " + f"fpga_{name}_N{N}.mem")
     print("\nALL CHECKS PASSED" if allok else "\nSOMETHING FAILED, look above")
     return allok
 

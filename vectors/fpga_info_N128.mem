@@ -1,0 +1,5 @@
+// board self-test parameters for N = 128, from model/fft_fixed.py and its schedule
+02c0   //   704: rows: every frame back to back
+005f   //    95: cycle of the first FFT output (timing line 0)
+009e   //   158: cycle of the first ASAP output (timing line 3)
+00cf   //   207: cycle of the first naive output (timing line 2)
