@@ -1,0 +1,7 @@
+// interleaved first-output cycles for N = 1024, from model/fft_interleaved.py (not the paper)
+// one value per line, hex. Cycle 0 = the cycle x_0 and y_0 enter
+03ff   //  1023: il_fft_out line 0 (FFT stage D, channel X, label 0)
+07cf   //  1999: il_naive_ifft line 0 (naive IFFT stage D, channel X)
+05fe   //  1534: il_asap_ifft line 0 (ASAP IFFT stage D, channel X)
+09cf   //  2511: il_naive_out line 0 (naive port, after de-interleaving)
+07fe   //  2046: il_asap_out line 0 (Proposed II port, after de-interleaving)
