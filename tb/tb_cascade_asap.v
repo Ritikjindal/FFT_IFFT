@@ -1,8 +1,7 @@
-// Run from the repo root. Select tb_cascade_asap (16) or tb_cascade_asap_64.
+// Run from the repo root. Select tb_cascade_asap (16) or tb_cascade_asap_<N> for larger sizes.
 `timescale 1ns/1ps
 module tb_cascade_asap #(parameter N = 16);
     localparam P = N/2;
-    localparam [15:0] SIZE_TAG = N == 64 ? "64" : "16";
     reg clk = 0, rst = 1, in_valid = 0;
     always #5 clk = ~clk;
     reg signed [15:0] it_re = 0, it_im = 0, ib_re = 0, ib_im = 0;
@@ -33,14 +32,18 @@ module tb_cascade_asap #(parameter N = 16);
     reg [15:0] timing [0:3], tr, ti, br, bi;
     integer first, inverse_latency, cycle, sent, checked, fd_in, fd_ref, fields, frame;
     reg expect_valid;
+    reg [8*64-1:0] vector_path;
     initial begin
-        $readmemh({"vectors/timing_N", SIZE_TAG, ".hex"}, timing);
+        $sformat(vector_path, "vectors/timing_N%0d.hex", N);
+        $readmemh(vector_path, timing);
         if ((^{timing[0], timing[3]}) === 1'bx || timing[3] <= timing[0])
             $fatal(1, "Missing or invalid model timing");
         first = timing[3];
         inverse_latency = first - timing[0];
-        fd_in = $fopen({"vectors/fft_in_N", SIZE_TAG, ".hex"}, "r");
-        fd_ref = $fopen({"vectors/asap_out_N", SIZE_TAG, ".hex"}, "r");
+        $sformat(vector_path, "vectors/fft_in_N%0d.hex", N);
+        fd_in = $fopen(vector_path, "r");
+        $sformat(vector_path, "vectors/asap_out_N%0d.hex", N);
+        fd_ref = $fopen(vector_path, "r");
         if (!fd_in || !fd_ref) $fatal(1, "Cannot open cascade vectors");
 
         // Interrupt an active stream and restart the vector run at slot zero.
@@ -112,6 +115,26 @@ module tb_cascade_asap #(parameter N = 16);
     end
 endmodule
 
+module tb_cascade_asap_32;
+    tb_cascade_asap #(.N(32)) test();
+endmodule
+
 module tb_cascade_asap_64;
     tb_cascade_asap #(.N(64)) test();
+endmodule
+
+module tb_cascade_asap_128;
+    tb_cascade_asap #(.N(128)) test();
+endmodule
+
+module tb_cascade_asap_256;
+    tb_cascade_asap #(.N(256)) test();
+endmodule
+
+module tb_cascade_asap_512;
+    tb_cascade_asap #(.N(512)) test();
+endmodule
+
+module tb_cascade_asap_1024;
+    tb_cascade_asap #(.N(1024)) test();
 endmodule

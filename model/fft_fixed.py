@@ -6,35 +6,30 @@ docs/conventions.md rule by rule. It reuses the graph and schedules from
 fft_model.py, so the structure is identical to the float model.
 
 Run:  python3 model/fft_fixed.py          (N = 16)
-      python3 model/fft_fixed.py 64       (any power of two)
+      python3 model/fft_fixed.py 64
+      python3 model/fft_fixed.py 16 --stage-vectors   (include low-level test fixtures)
 
 It writes these files into vectors/:
-  stageA_in_N16.hex    stage A inputs, one butterfly per line: x_i, x_{i+N/2}
-  stageA_out_N16.hex   stage A outputs, one butterfly per line: top, bottom
-  stageB_in ... stageD_out   the same for every later stage (A to F for N = 64)
   twiddle_A_N16.mem    stage A twiddles W^0 .. W^(N/2-1), one per line: re im
   fft_in_N16.hex       full FFT input, in arrival order (2 samples per cycle)
   fft_out_N16.hex      full FFT output, in the order it leaves stage D
   h_rom_N16.hex        H, stored in the FFT output order, one pair per line
-  cascade_out_N16.hex  first frame of final output y, in ASAP IFFT order
   hmul_out_N16.hex     Y = X * H, same order as fft_out (17 bits)
   reoc_out_N16.hex     (Y_j, Y_j+N/2) for j = 0 .. N/2-1: naive IFFT stage A input (17 bits)
   naive_out_N16.hex    naive IFFT output, in the order its stage D makes it (16 bits)
   asap_out_N16.hex     all frames in ASAP order: row j pairs y[j] with y[j+N/2]
-  asap_stageA_out_N16.hex  inverse stage A outputs in firing order (17 bits)
-  asap_stageB_out_N16.hex  inverse stage B outputs in firing order (17 bits)
-  asap_stageC_out_N16.hex  inverse stage C outputs in firing order (17 bits)
-  asap_stageD_out_N64.hex  inverse stage D outputs before any port clamp (17 bits)
-  asap_stageE_out_N64.hex  inverse stage E outputs in firing order (17 bits)
   timing_N16.hex       cycle at which line 0 of fft_out, reoc_out, naive_out and
-                       cascade_out appears, from fft_model.schedule() (not the paper)
+                       asap_out appears, from fft_model.schedule() (not the paper)
+With --stage-vectors, it also writes stage<L>_{in,out} and asap_stage<L>_out
+files for the individual stage testbenches.
 Every .hex line is four hex fields: top_re top_im bot_re bot_im
 (two fields for the .mem file). Negative numbers are two's complement.
 Width: values inside the cascade are DATA_BITS = 17 bits (5 hex digits).
-Port and ROM values are 16 bits (4 hex digits): fft_in, h_rom, twiddle, cascade_out, naive_out, asap_out.
+Port and ROM values are 16 bits (4 hex digits): fft_in, h_rom, twiddle, naive_out, asap_out.
 The stage A, FFT and naive cascade files hold all test frames back to back
 (see test_frames), including every corner case. The Verilog must match every line exactly.
 """
+import argparse
 import math
 import os
 import sys
@@ -191,7 +186,7 @@ def test_frames(N, rng):
     ]
 
 # ------------------------------------------------ main
-def main(N=16):
+def main(N=16, stage_vectors=False):
     n = int(math.log2(N))
     half = N // 2
     out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectors")
@@ -207,8 +202,9 @@ def main(N=16):
     # ---- 2. FFT on every frame
     n_stages = int(math.log2(N))
     letters = "ABCDEFGHIJ"[:n_stages]              # A, B, C, D for N = 16
-    stage_in  = {L: [] for L in letters}           # every butterfly's inputs, per stage
-    stage_out = {L: [] for L in letters}           # every butterfly's outputs, per stage
+    saved_stages = letters if stage_vectors else ""
+    stage_in  = {L: [] for L in saved_stages}
+    stage_out = {L: [] for L in saved_stages}
     fft_in, fft_out = [], []
     last = butterflies(N)[-1]                # stage D fires in label order 0..N/2-1
     for name, xq, min_db in frames:
@@ -222,20 +218,19 @@ def main(N=16):
             allok &= check(f"{name:28s} fixed vs float: {snr:6.1f} dB (need {min_db})", snr > min_db)
         else:
             print(f"  ----  {name:28s} out of range on purpose, only tests saturation")
-        for s, L in enumerate(letters):            # trace[s] = (inputs, outputs) of stage s
+        for s, L in enumerate(saved_stages):       # trace[s] = (inputs, outputs) of stage s
             ins, outs = trace[s]
             stage_in[L] += ins; stage_out[L] += outs
         for c in range(half):                # conventions.md input order
             top = c if c < N // 4 else c + N // 4
             fft_in.append((xq[top], xq[top + N // 4]))
         fft_out += [(Xpos[a], Xpos[b]) for a, b in last]
-    for L in letters:
+    for L in saved_stages:
         write_pairs(P(f"stage{L}_in"), stage_in[L])
         write_pairs(P(f"stage{L}_out"), stage_out[L])
     write_twiddles(P("twiddle_A"), N, range(half))
     write_pairs(P("fft_in"), fft_in, fmt=h16)          # the input port is 16 bits
     write_pairs(P("fft_out"), fft_out)
-    outs = stage_out["A"]
 
     # the cascade check below uses the first random frame
     xq = frames[0][1]
@@ -274,8 +269,8 @@ def main(N=16):
     # Each trace is indexed by butterfly label. Emit the implemented stages
     # in firing order, preserving the full internal width on every boundary.
     stage_orders = [sorted(range(half), key=times.__getitem__) for times in asap_t[:5]]
-    inverse_stage_files = [f"asap_stage{letter}_out" for letter in letters[:len(stage_orders)]]
-    inverse_stage_rows = [[] for _ in stage_orders]
+    inverse_stage_files = [f"asap_stage{letter}_out" for letter in saved_stages[:len(stage_orders)]]
+    inverse_stage_rows = [[] for _ in inverse_stage_files]
     hmul_out, reoc_out, naive_out, asap_out = [], [], [], []
     for _, xf, _ in frames:
         Xf, _ = dif_fixed(xf)
@@ -284,9 +279,9 @@ def main(N=16):
         Ynat_f = [Yf[bitrev(k, n)] for k in range(N)]
         reoc_out += [(Ynat_f[j], Ynat_f[j + half]) for j in range(half)]
         yin_f, inverse_trace = dif_fixed(Ynat_f, inverse=True, shift=False)
-        for s, order in enumerate(stage_orders):
+        for s, rows in enumerate(inverse_stage_rows):
             stage_pairs = inverse_trace[s][1]
-            inverse_stage_rows[s].extend(stage_pairs[label] for label in order)
+            rows.extend(stage_pairs[label] for label in stage_orders[s])
         yport = [(sat16(r), sat16(i)) for r, i in yin_f]
         pairs = [(yport[a], yport[b]) for a, b in last]              # final stage, label order
         naive_out.extend(pairs)
@@ -297,11 +292,11 @@ def main(N=16):
     write_pairs(P("asap_out"), asap_out, fmt=h16)
     for s, name in enumerate(inverse_stage_files):
         write_pairs(P(name), inverse_stage_rows[s])
-        if s > 0:
-            delay = 1 << (s - 1)              # A->B 1, B->C 2, C->D 4, D->E 8
-            first_cycle = min(asap_t[s-1]) + delay
-            allok &= check(f"ASAP stage {letters[s]} starts {delay} cycles after {letters[s-1]} and fires consecutively",
-                           all(asap_t[s][label] == first_cycle + slot for slot, label in enumerate(stage_orders[s])))
+    for s in range(1, len(stage_orders)):
+        delay = 1 << (s - 1)              # A->B 1, B->C 2, C->D 4, D->E 8
+        first_cycle = min(asap_t[s-1]) + delay
+        allok &= check(f"ASAP stage {letters[s]} starts {delay} cycles after {letters[s-1]} and fires consecutively",
+                       all(asap_t[s][label] == first_cycle + slot for slot, label in enumerate(stage_orders[s])))
     # stage D's pair (2m, 2m+1) holds bins (j, j + N/2): REOC moves whole lines, never lanes
     allok &= check("every FFT output line is already a (Y_j, Y_j+N/2) pair",
                    all(bitrev(b, n) == bitrev(a, n) + half for a, b in last))
@@ -309,7 +304,7 @@ def main(N=16):
                    naive_out[:half] == [(ypos[a], ypos[b]) for a, b in last])
 
     # output in the order the ASAP IFFT produces it: stage D runs in bit-reversed label order
-    write_pairs(P("cascade_out"), [(ypos[last[m][0]], ypos[last[m][1]]) for m in run], fmt=h16)
+    first_frame = [(ypos[last[m][0]], ypos[last[m][1]]) for m in run]
     natural = all((bitrev(last[m][0], n), bitrev(last[m][1], n)) == (j, j + half)
                   for j, m in enumerate(run))
     allok &= check("ASAP output comes out as (y0, y_N/2), (y1, ...), natural order", natural)
@@ -348,23 +343,25 @@ def main(N=16):
             f = [x - (1 << bits) if x >= (1 << (bits - 1)) else x for x in f]
             rows.append(((f[0], f[1]), (f[2], f[3])))
         return rows
-    allok &= check("stageA_out file reads back identical", read_hex(P("stageA_out")) == outs)
+    if stage_vectors:
+        allok &= check("stageA_out file reads back identical", read_hex(P("stageA_out")) == stage_out["A"])
     asap_rows = read_hex(P("asap_out"), bits=16)
     allok &= check("asap_out contains every frame at the 16-bit port",
                    len(asap_rows) == len(frames) * half and asap_rows == asap_out)
-    allok &= check("asap_out frame 0 matches cascade_out",
-                   asap_rows[:half] == read_hex(P("cascade_out"), bits=16))
+    allok &= check("asap_out frame 0 matches the first-frame cascade result", asap_rows[:half] == first_frame)
 
     print(f"\nFiles written to vectors/ for N = {N}:")
-    stage_files = [f"stage{L}_{d}" for L in letters for d in ("in", "out")]
-    for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom", "cascade_out",
+    stage_files = [f"stage{L}_{d}" for L in saved_stages for d in ("in", "out")]
+    for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom",
                                "hmul_out", "reoc_out", "naive_out", "asap_out", *inverse_stage_files, "timing"]:
         print("   ", os.path.basename(P(name)))
-    print("\nFirst stage A line:", open(P("stageA_in")).readline().strip(),
-          "->", open(P("stageA_out")).readline().strip())
     print("\nALL CHECKS PASSED" if allok else "\nSOMETHING FAILED, look above")
     return allok
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 16)
+    parser = argparse.ArgumentParser(description="Generate fixed-point FFT–IFFT test vectors.")
+    parser.add_argument("N", nargs="?", type=int, default=16)
+    parser.add_argument("--stage-vectors", action="store_true", help="also write individual stage inputs and outputs")
+    args = parser.parse_args()
+    sys.exit(0 if main(args.N, args.stage_vectors) else 1)

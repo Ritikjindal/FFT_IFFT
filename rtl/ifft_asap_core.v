@@ -5,7 +5,7 @@ module ifft_asap_core #(
     parameter N = 16,
     parameter W = 17,
     parameter TW_W = 16,
-    parameter TW_FILE = (N == 64 ? "vectors/twiddle_A_N64.mem" : "vectors/twiddle_A_N16.mem")
+    parameter TW_FILE = ""
 ) (
     input clk, rst, in_valid,
     input [$clog2(N/2)-1:0] m,
@@ -28,8 +28,8 @@ module ifft_asap_core #(
 
     genvar s, i;
     generate
-        if (N != 16 && N != 64) begin : unsupported_size
-            initial $fatal(1, "ifft_asap_core supports N=16 or N=64");
+        if (N < 16 || N > 1024 || (N & (N - 1)) != 0) begin : unsupported_size
+            initial $fatal(1, "N=%0d must be a power of two from 16 through 1024", N);
         end
         for (s = 0; s < STAGES; s = s + 1) begin : g
             if (s == STAGES-1) begin : last

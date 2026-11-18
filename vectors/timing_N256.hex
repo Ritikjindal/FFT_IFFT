@@ -1,0 +1,6 @@
+// first-output cycles for N = 256, from fft_model.schedule() (our model, not the paper)
+// one value per line, hex. Cycle 0 = first input line into fft.v
+00bf   //   191: fft_out / hmul_out line 0 (FFT stage D, label 0)
+0128   //   296: reoc_out line 0 (naive IFFT stage A, label 0)
+01a7   //   423: naive_out line 0 (naive IFFT stage D, label 0)
+013e   //   318: cascade_out line 0 (ASAP IFFT stage D, first slot)

@@ -18,7 +18,16 @@ module stage #(
 
     // twiddle ROM: line k of the file is "wr wi", so wr at 2k and wi at 2k+1
     reg signed [TW_W-1:0] tw [0:2*NT-1];
-    initial $readmemh(TW_FILE, tw);
+    // The ASAP wrappers pass an empty TW_FILE to select the project ROM for N.
+    localparam TW_ROM = TW_FILE != "" ? TW_FILE :
+                        N == 16   ? "vectors/twiddle_A_N16.mem" :
+                        N == 32   ? "vectors/twiddle_A_N32.mem" :
+                        N == 64   ? "vectors/twiddle_A_N64.mem" :
+                        N == 128  ? "vectors/twiddle_A_N128.mem" :
+                        N == 256  ? "vectors/twiddle_A_N256.mem" :
+                        N == 512  ? "vectors/twiddle_A_N512.mem" :
+                        N == 1024 ? "vectors/twiddle_A_N1024.mem" : "";
+    initial $readmemh(TW_ROM, tw);
 
     // the butterfly: a + b on top, a - b on the bottom (before the multiply)
     wire signed [W-1:0] d_re, d_im;

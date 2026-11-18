@@ -47,6 +47,10 @@ module tb_butterfly;
     $readmemh("vectors/stageA_in_N16.hex",  vin);
     $readmemh("vectors/stageA_out_N16.hex", vout);
 
+    for (i = 0; i < 4*LINES; i = i + 1)
+      if ((^{vin[i], vout[i]}) === 1'bx)
+        $fatal(1, "Missing or unknown stage vector word %0d. Run python model/fft_fixed.py 16 --stage-vectors", i);
+
     for (i = 0; i < LINES; i = i + 1) begin
       a_re = vin[4*i];   a_im = vin[4*i+1];
       b_re = vin[4*i+2]; b_im = vin[4*i+3];

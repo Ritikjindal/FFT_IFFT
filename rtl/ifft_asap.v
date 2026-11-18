@@ -1,4 +1,4 @@
-// Complete ASAP inverse for N=16 or N=64. The hmul slot m advances
+// Complete ASAP inverse for powers of two from 16 through 1024. The hmul slot m advances
 // modulo N/2 every clock, including drain. Output slot j carries
 // y[j] and y[j+N/2], both signed Q1.15.
 module ifft_asap #(
@@ -15,9 +15,7 @@ module ifft_asap #(
 );
     wire signed [W-1:0] yt_re, yt_im, yb_re, yb_im;
 
-    localparam TW_ROM = TW_FILE != "" ? TW_FILE :
-                        (N == 64 ? "vectors/twiddle_A_N64.mem" : "vectors/twiddle_A_N16.mem");
-    ifft_asap_core #(.N(N), .W(W), .TW_W(TW_W), .TW_FILE(TW_ROM)) datapath (
+    ifft_asap_core #(.N(N), .W(W), .TW_W(TW_W), .TW_FILE(TW_FILE)) datapath (
         .clk(clk), .rst(rst), .in_valid(in_valid), .m(m),
         .in_top_re(in_top_re), .in_top_im(in_top_im), .in_bot_re(in_bot_re), .in_bot_im(in_bot_im),
         .out_valid(out_valid), .out_top_re(yt_re), .out_top_im(yt_im),

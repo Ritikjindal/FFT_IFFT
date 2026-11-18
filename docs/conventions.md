@@ -84,13 +84,18 @@ Blocks inside (butterfly, DSD, stages): same names, but W = 17 bits wide.
 
 ## Test vector files
 
+The end-to-end cascade tests use the files already in `vectors/`. Before running the
+butterfly, forward core, individual FFT stage, or partial ASAP inverse tests, generate
+their stage snapshots from the repository root with `python model/fft_fixed.py 16 --stage-vectors`.
+Use `64` for the 64-point tests. Git ignores these reproducible snapshots.
+
 - Location: vectors/
 - Name: <block>_<in|out>_N<size>.hex, e.g. stageA_in_N16.hex
 - One line per clock cycle, four hex fields separated by a space:
       top_re top_im bot_re bot_im
 - Inside values (stageA_in, stageA_out, fft_out): 17 bits, 5 hex digits.
   Example: 01000 00000 1f000 00000   (top = 0.125, bottom = -0.125)
-- Port and ROM values (fft_in, h_rom, twiddle, cascade_out): 16 bits, 4 digits.
+- Port and ROM values (fft_in, h_rom, twiddle, asap_out): 16 bits, 4 digits.
   Example: 1000 0000 f000 0000
 - The testbench reads with $readmemh into a flat array of words,
   so line i is words 4i to 4i+3:
