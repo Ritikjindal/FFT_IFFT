@@ -1,13 +1,22 @@
-# Development chat summary: shared core through baseline cascade
+# Development chat summary · Shared core through Proposed I
 
-**Prepared:** 16 November 2026  
-**Repository:** `D:\tushar\Downloads\FFT_IFFT`  
-**Implementation checkpoint:** `6869dbe` (`ifft_naive`)  
-**Scope:** From the point where we started modifying the repository, through the completed baseline FFT-IFFT cascade and Vivado simulation guidance.
+- **Prepared** on 16 November 2026 and updated on 18 November 2026.
+- **Repository** at `D:\tushar\Downloads\FFT_IFFT`.
+- **Implementation checkpoint** at `c1aef72` (`every power of two from 16 through 1024`).
+- **Scope** covers the shared-core refactor, baseline cascade, Proposed I implementation and verification, and the first FPGA test plan.
 
 ## 1. Current result
 
-The complete baseline cascade is implemented:
+The repository contains two complete, simulation-verified cascades. The baseline reorders the filtered FFT output before the inverse. Proposed I schedules the inverse directly from the FFT's output order.
+
+| Design | Top module | Sizes verified in behavioral simulation | First valid pair at N = 16 and N = 64 |
+|---|---|---|---|
+| Baseline | `cascade_naive` | 16 and 64 in Icarus Verilog | 21 and 99 cycles |
+| Proposed I (ASAP) | `cascade_asap` | 16, 32, 64, 128, 256, 512, and 1024 in Vivado | 18 and 78 cycles |
+
+The immediate hardware task is a 16-point self-test on the candidate ZedBoard using a stored frame. The board wrapper, constraints, synthesis, implementation, and on-board measurements are pending. Proposed II interleaving and the Python/TFT interface are still planned work.
+
+### Baseline cascade
 
 ```text
 16-bit complex input lanes
@@ -35,9 +44,7 @@ Measured first-output latency:
 - N = 16: **21 cycles**.
 - N = 64: **99 cycles**.
 
-The user's Vivado screenshots independently confirmed that the N = 16 **FFT test** passed in Vivado 2025.2. A Vivado PASS result for the IFFT or complete cascade had not yet been shown in the chat when this summary was written.
-
-The ASAP architecture, complete-design synthesis, and FPGA board integration remain future work.
+The user's Vivado screenshots independently confirmed the N = 16 **standalone FFT** test in Vivado 2025.2. The recorded baseline IFFT and complete-cascade verification used Icarus Verilog.
 
 ## 2. Working agreement established in the chat
 
@@ -312,10 +319,12 @@ The assistant did not run staging, commit, or push commands. Later inspections c
 |---|---|---|
 | `9ea6144` | `core` | Added core/testbench; refactored FFT; updated three compile-command comments |
 | `6869dbe` | `ifft_naive` | Added both IFFT files **and both complete-cascade files** |
+| `ebf0be8` | `summary` | Added the original baseline development summary |
+| `9038613` | `asap1` | Added ASAP reference vectors, stage-by-stage inverse RTL, and the Proposed I cascade |
+| `cc92a09` | `asap2` | Consolidated the inverse into `ifft_asap_core.v` and updated its tests |
+| `c1aef72` | `every power of two from 16 through 1024` | Extended Proposed I to seven sizes, added their regression data, and cleaned up the vectors folder |
 
-**Updated status:** The working tree was clean immediately before this summary was created. Earlier chat statements that the IFFT/cascade files were uncommitted were correct at that time but are now superseded. Remote push status was not checked.
-
-This summary itself is a new documentation file and has not been committed by the assistant.
+Before this update, the working tree was clean and local `main` matched its locally recorded `origin/main` tracking ref. The implementation and vector cleanup are in `c1aef72`. This summary update is a working-tree edit.
 
 ## 9. Running simulations from PowerShell
 
@@ -423,6 +432,7 @@ In Simulation Sources, right-click the desired testbench and select **Set as Top
 - FFT: `tb_fft`
 - IFFT: `tb_ifft_naive`
 - Complete baseline: `tb_cascade_naive`
+- Proposed I: `tb_cascade_asap` at N = 16 or `tb_cascade_asap_<N>` for the other six supported sizes
 
 ### Pausing at 1000 ns
 
@@ -457,53 +467,80 @@ Official references consulted for the Vivado guidance:
 - [AMD UG835: launch_simulation](https://docs.amd.com/r/en-US/ug835-vivado-tcl-commands/launch_simulation)
 - [AMD UG900: Preserving simulator settings and cleanup behavior](https://docs.amd.com/r/2024.1-English/ug900-vivado-logic-simulation/Using-the-Saved-Simulator-User-Interface-Settings)
 
-## 11. Future FPGA input/output plan discussed
+## 11. Proposed I implementation
 
-This was a proposed board-level approach, not an implemented subsystem or a selected board:
+Proposed I removes the baseline's pair reorder stage by changing when each inverse butterfly fires. The filtered FFT output already contains pairs of bins separated by N/2. The inverse can process each incoming pair immediately by visiting its butterfly labels in bit-reversed order. In the 16-point case, the FFT and H multiplier produce their first pair on cycle 11. The first inverse stage uses twiddle indices `0, 4, 2, 6, 1, 5, 3, 7` on successive clocks. After each interstage delay, the next stage adjusts its slot before reversing the bits and computing its own twiddle index.
+
+| 16-point inverse stage | First cycle | Delay to the next stage |
+|---|---:|---:|
+| A | 11 | 1 clock |
+| B | 12 | 2 clocks |
+| C | 14 | 4 clocks |
+| D | 18 | Final output |
+
+The forward FFT still scales by 1/N. The inverse uses conjugate twiddles and no stage scaling. The output wrapper clamps each real and imaginary component to signed Q1.15. Output pair `j` carries `y[j]` and `y[j+N/2]`. The filter's coefficient scale still applies to the result. [Numeric conventions](D:/tushar/Downloads/FFT_IFFT/docs/conventions.md)
+
+1. **Prepare the reference.** The fixed-point model gained an ASAP output file for all 11 test frames and intermediate snapshots for debugging the inverse. The timing reference comes from the model's dependency schedule. [Fixed-point model](D:/tushar/Downloads/FFT_IFFT/model/fft_fixed.py)
+2. **Build up the inverse one stage at a time.** Commit `9038613` added the stage A through E development modules, the completed inverse for 16 and 64 points, and the Proposed I cascade. Partial-path tests compared the staged outputs against the scheduled reference.
+3. **Consolidate the working inverse.** Commit `cc92a09` removed the intermediate stage RTL wrappers. The generated inverse core now creates `log2(N)` stages and delays of `1, 2, ..., N/4`. The old partial-path testbenches use the consolidated core's internal signals for diagnosis. The top-level inverse wrapper handles output saturation. The forward `core.v` uses a different schedule and is still shared by the FFT and the baseline inverse. [ASAP core](D:/tushar/Downloads/FFT_IFFT/rtl/ifft_asap_core.v) · [ASAP inverse wrapper](D:/tushar/Downloads/FFT_IFFT/rtl/ifft_asap.v) · [Shared forward/baseline core](D:/tushar/Downloads/FFT_IFFT/rtl/core.v)
+
+## 12. Transform-size extension and vector cleanup
+
+We verified 256 points first, followed by 1024 and then 128. The 128-point test covered the first odd stage count. Finally, 32 and 512 filled the gaps. The core now checks for a power of two from 16 through 1024. Default twiddle selection is shared by the forward and inverse stages, and the cascade selects the matching H ROM. Explicit file overrides remain available. `N` is a build-time parameter. [Stage ROM selection](D:/tushar/Downloads/FFT_IFFT/rtl/stage.v) · [Cascade parameters](D:/tushar/Downloads/FFT_IFFT/rtl/cascade_asap.v)
+
+| N | First valid output cycle | Bit-exact output pairs across 11 frames |
+|---:|---:|---:|
+| 16 | 18 | 88 |
+| 32 | 38 | 176 |
+| 64 | 78 | 352 |
+| 128 | 158 | 704 |
+| 256 | 318 | 1,408 |
+| 512 | 638 | 2,816 |
+| 1024 | 1278 | 5,632 |
+
+Vivado behavioral simulations matched all **11,176 pairs** against the fixed-point model in output order. All seven sizes passed the cycle-by-cycle valid check, reset during an active stream, and output saturation checks for six DC frames on both lanes. Separate simulations confirmed that the core rejects N = 8, 24, and 2048. The measured cycle values follow `5N/4 - 2`, with the first input pair counted as cycle 0. The first filtered FFT pair arrives at `3N/4 - 1`, and the inverse interstage delays add `N/2 - 1`. [Cascade testbench](D:/tushar/Downloads/FFT_IFFT/tb/tb_cascade_asap.v)
+
+The cleanup removed **29 per-stage snapshots** and **two first-frame output files**. The first-frame output files matched the first frame of the corresponding full `asap_out` files. The 43 retained files include coefficient ROMs and the input, timing, and output references used by the current tests. A model run for every supported size reproduced the retained references. Opt-in generation reproduced all 29 stage snapshots with identical contents.
+
+Run `python model/fft_fixed.py 16 --stage-vectors` before a 16-point low-level test that reads stage snapshots. Use `64` for the corresponding 64-point tests. Git ignores these generated fixtures. Vivado passed the 16-point cascade test after cleanup and all 105 butterfly checks after regeneration. The butterfly bench also correctly reported missing fixtures. [Fixture instructions](D:/tushar/Downloads/FFT_IFFT/docs/conventions.md) · [Butterfly testbench](D:/tushar/Downloads/FFT_IFFT/tb/tb_butterfly.v)
+
+## 13. Plan for live vectors and TFT output
+
+The cascade reads samples from its input ports. The simulation testbench supplies those samples from files. Live samples would reach the same ports through the ZedBoard's input buffer.
 
 ```text
-Laptop Python -> USB/UART -> FPGA input buffer -> input controller
-                                                    |
-                                                 cascade
-                                                    |
-Laptop results/plots <- USB/UART <- FPGA output buffer
+Python -> USB-UART -> Zynq processing system -> programmable logic input buffer
+                                                   |
+                                            feed cascade_asap
+                                                   |
+                                             output buffer
+                                           /               \
+                                 Python verification    TFT + buttons
 ```
 
-The buffer is necessary because serial communication is much slower than the two-complex-samples-per-clock processing interface. Load complete frames first, then replay them at the FPGA clock rate with the required input order and reset alignment.
+The onboard USB-UART connects to the Zynq processing system. The live-input design would add firmware and an interface such as an AXI-mapped buffer between the processor and programmable logic. Python would send N complex samples in normal index order, using signed Q1.15 for each component. The wrapper would buffer the whole frame and then feed it in the FFT's required lane order at two samples per clock. For N = 16, the first pair is `(x[0], x[4])`, and the wrapper sends eight consecutive valid pairs starting on cycle 0 after reset. [ZedBoard hardware guide, §2.3.2](https://digilent.com/reference/_media/zedboard/zedboard_ug.pdf) · [Input lane order](D:/tushar/Downloads/FFT_IFFT/docs/conventions.md)
 
-Output capture uses `out_valid`. Python can reconstruct sample order, convert fixed-point values, account for H scaling, compare with the model, and plot results. The processing latency must be measured inside the FPGA separately from communication time.
+On `out_valid`, the wrapper would store output pair `j` at indices `j` and `j+N/2`. The first live-vector milestone is to return a complete frame to Python and compare it against the fixed-point model using the same H ROM. The TFT can then read the buffer, show the sample number and its complex value in `a + jb` form, and let two push buttons step forward or backward. A continuous source such as an ADC would require buffering sized for the incoming sample rate.
 
-For suitable AMD/Xilinx hardware, ILA over JTAG was discussed for internal-signal debugging. Board choice, communication implementation, buffers, controller, constraints, and measured hardware results are still pending.
-
-## 12. Verification limits and inherited issues
+## 14. Verification limits and inherited issues
 
 - Passing simulation covers the tested sizes, stimuli, and streaming protocol. It does not establish FPGA timing closure, resource utilization, or maximum clock frequency.
 - Arbitrary stalls and partial-frame validity are unsupported.
 - This baseline REOC is a tapped delay-chain implementation. Its resource use should not be equated to the paper's compact reorder implementation without a separate comparison.
-- The mathematical reference comparison above covered the first random frame at each size and the quantized H ROM used by the RTL.
+- The independent NumPy comparison described in Section 7 covered one baseline frame at each of its two tested sizes. Proposed I's all-frame RTL checks use the bit-exact fixed-point model.
 - The earlier audit identified an extreme full-width SHIFT=1 butterfly rounding case: a=65535, b=-65536 gives a rounded difference of 65536, which should saturate to 65535 but wraps in the current implementation. That pre-existing primitive issue was not changed in this sequence. Existing passing regressions are not evidence that this corner case has been fixed.
 - An H ROM that fits Q1.15 does not by itself guarantee absence of internal clipping for every possible filter/input.
-- No full-cascade synthesis or on-board test was performed in this sequence.
+- Full-cascade synthesis, timing closure, resource measurements, and an on-board test remain pending. Proposed II interleaving is also pending.
 
-## 13. Exact continuation point
+## 15. Exact continuation point
 
-The baseline implementation and Icarus verification checkpoint is complete. The immediate user-side checkpoint is to run `tb_cascade_naive` in Vivado and confirm the expected PASS result.
+The next repository task is a **16-point board self-test wrapper** around `cascade_asap`. It is the planned first hardware test before adding live communications and TFT navigation.
 
-The next development task is **ASAP reference-vector preparation**:
+1. Use the first eight rows of `fft_in_N16.hex` as the stored stimulus and the first eight rows of `asap_out_N16.hex` as the expected result. Include the 16-point twiddle and H ROMs in the hardware build. [Input vector](D:/tushar/Downloads/FFT_IFFT/vectors/fft_in_N16.hex) · [Expected output](D:/tushar/Downloads/FFT_IFFT/vectors/asap_out_N16.hex)
+2. On a synchronized start-button event, reset the cascade, send the frame at one pair per clock, and check the result. Require the first valid output on cycle 18 and all eight pairs in order before latching PASS on an LED. Verify the wrapper in behavioral simulation.
+3. Add the ZedBoard clock, button, and LED constraints, synthesize and implement the design, check timing, and program the bitstream over JTAG. Use Vivado's Integrated Logic Analyzer if internal timing or data needs inspection. [Vivado programming and debugging guide](https://docs.amd.com/r/2025.2-English/ug908-vivado-programming-debugging)
 
-1. Extend [model/fft_fixed.py](D:/tushar/Downloads/FFT_IFFT/model/fft_fixed.py) to emit an ASAP output file for every existing frame, preserving the current stimuli and random sequence.
-2. The current `cascade_out` file contains only the first frame in ASAP order. It is insufficient for the intended all-frame RTL regression.
-3. Preserve the verified baseline vectors and behavior.
-4. Derive ASAP stage labels, twiddle indices, and DSD controls from the existing schedule/graph.
-5. Implement and verify `ifft_asap.v`, then `cascade_asap.v` and their testbenches.
-
-For N16, the existing model predicts ASAP stage starts 11, 12, 14, 18, with interstage DSD sizes 1, 2, 4. The first final output is expected at cycle 18. These are model targets, not measured ASAP RTL results: ASAP RTL has not yet been written.
-
-The existing `core.v` implements the forward/baseline stage arrangement. The proposed ASAP inverse uses different scheduling and should not be assumed to work merely by changing its SHIFT/INV parameters.
-
-After both cascades pass, compare latency and synthesized resources, then plan board integration. The interleaved Proposed II architecture and optional optimizations remain later work.
-
-## 14. Local verification artifacts
+## 16. Local verification artifacts
 
 Generated executables, temporary comparison benches, captures, and logs were stored outside the repository under:
 
