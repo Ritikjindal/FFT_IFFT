@@ -17,40 +17,11 @@ module ifft_asap #(
 
     localparam TW_ROM = TW_FILE != "" ? TW_FILE :
                         (N == 64 ? "vectors/twiddle_A_N64.mem" : "vectors/twiddle_A_N16.mem");
-    generate
-        if (N == 16) begin : inverse_16
-            ifft_asap_abcd #(.N(16), .W(W), .TW_W(TW_W), .TW_FILE(TW_ROM)) stages_abcd (
-                .clk(clk), .rst(rst), .in_valid(in_valid), .m(m),
-                .in_top_re(in_top_re), .in_top_im(in_top_im), .in_bot_re(in_bot_re), .in_bot_im(in_bot_im),
-                .out_valid(out_valid), .out_slot(),
-                .out_top_re(yt_re), .out_top_im(yt_im), .out_bot_re(yb_re), .out_bot_im(yb_im));
-        end else if (N == 64) begin : inverse_64
-            wire e_valid;
-            wire [4:0] e_slot;
-            wire signed [W-1:0] et_re, et_im, eb_re, eb_im;
-            wire signed [W-1:0] ft_re, ft_im, fb_re, fb_im;
-            ifft_asap_abcde #(.W(W), .TW_W(TW_W), .TW_FILE(TW_ROM)) stages_abcde (
-                .clk(clk), .rst(rst), .in_valid(in_valid), .m(m),
-                .in_top_re(in_top_re), .in_top_im(in_top_im), .in_bot_re(in_bot_re), .in_bot_im(in_bot_im),
-                .out_valid(e_valid), .out_slot(e_slot),
-                .out_top_re(et_re), .out_top_im(et_im), .out_bot_re(eb_re), .out_bot_im(eb_im));
-            dsd #(.W(W), .D(16)) e_to_f (
-                .clk(clk), .rst(rst), .swap(e_slot[4]),
-                .in_top_re(et_re), .in_top_im(et_im), .in_bot_re(eb_re), .in_bot_im(eb_im),
-                .out_top_re(ft_re), .out_top_im(ft_im), .out_bot_re(fb_re), .out_bot_im(fb_im));
-            reg [15:0] valid_pipe;
-            always @(posedge clk)
-                valid_pipe <= rst ? 16'b0 : {valid_pipe[14:0], e_valid};
-            assign out_valid = valid_pipe[15];
-
-            // Final-stage pairs are adjacent graph positions; every twiddle is unity.
-            butterfly #(.W(W), .SHIFT(0)) stage_f (
-                .a_re(ft_re), .a_im(ft_im), .b_re(fb_re), .b_im(fb_im),
-                .top_re(yt_re), .top_im(yt_im), .bot_re(yb_re), .bot_im(yb_im));
-        end else begin : unsupported_size
-            initial $fatal(1, "ifft_asap supports N=16 or N=64");
-        end
-    endgenerate
+    ifft_asap_core #(.N(N), .W(W), .TW_W(TW_W), .TW_FILE(TW_ROM)) datapath (
+        .clk(clk), .rst(rst), .in_valid(in_valid), .m(m),
+        .in_top_re(in_top_re), .in_top_im(in_top_im), .in_bot_re(in_bot_re), .in_bot_im(in_bot_im),
+        .out_valid(out_valid), .out_top_re(yt_re), .out_top_im(yt_im),
+        .out_bot_re(yb_re), .out_bot_im(yb_im));
 
     // Same Q1.15 port conversion as ifft_naive. Keep the fractional bits.
     function signed [15:0] sat16(input signed [W-1:0] value);

@@ -32,31 +32,25 @@ module tb_ifft_asap_path;
     hmul #(.N(N), .W(W), .H_FILE(H_FILE)) filter_mul (
         .m(slot), .in_top_re(ft_re), .in_top_im(ft_im), .in_bot_re(fb_re), .in_bot_im(fb_im),
         .out_top_re(ht_re), .out_top_im(ht_im), .out_bot_re(hb_re), .out_bot_im(hb_im));
+    localparam S = STAGE_NAME - "A";
+    localparam OFFSET = (1 << S) - 1;
+    wire signed [W-1:0] final_tr, final_ti, final_br, final_bi;
+    ifft_asap_core #(.N(N), .W(W), .TW_FILE(TW_FILE)) dut (
+        .clk(clk), .rst(rst), .in_valid(fft_valid), .m(slot),
+        .in_top_re(ht_re), .in_top_im(ht_im), .in_bot_re(hb_re), .in_bot_im(hb_im),
+        .out_valid(), .out_top_re(final_tr), .out_top_im(final_ti),
+        .out_bot_re(final_br), .out_bot_im(final_bi));
+
+    // Observe the core's own data and valid pipeline at the selected boundary.
+    assign out_valid = dut.valid_pipe[OFFSET-1];
     generate
-        if (STAGE_NAME == "E") begin : check_abcde
-            ifft_asap_abcde #(.W(W), .TW_FILE(TW_FILE)) dut (
-                .clk(clk), .rst(rst), .in_valid(fft_valid), .m(slot),
-                .in_top_re(ht_re), .in_top_im(ht_im), .in_bot_re(hb_re), .in_bot_im(hb_im),
-                .out_valid(out_valid), .out_slot(out_slot), .out_top_re(ot_re), .out_top_im(ot_im),
-                .out_bot_re(ob_re), .out_bot_im(ob_im));
-        end else if (STAGE_NAME == "D") begin : check_abcd
-            ifft_asap_abcd #(.N(N), .W(W), .TW_FILE(TW_FILE)) dut (
-                .clk(clk), .rst(rst), .in_valid(fft_valid), .m(slot),
-                .in_top_re(ht_re), .in_top_im(ht_im), .in_bot_re(hb_re), .in_bot_im(hb_im),
-                .out_valid(out_valid), .out_slot(out_slot), .out_top_re(ot_re), .out_top_im(ot_im),
-                .out_bot_re(ob_re), .out_bot_im(ob_im));
-        end else if (STAGE_NAME == "C") begin : check_abc
-            ifft_asap_abc #(.N(N), .W(W), .TW_FILE(TW_FILE)) dut (
-                .clk(clk), .rst(rst), .in_valid(fft_valid), .m(slot),
-                .in_top_re(ht_re), .in_top_im(ht_im), .in_bot_re(hb_re), .in_bot_im(hb_im),
-                .out_valid(out_valid), .out_top_re(ot_re), .out_top_im(ot_im),
-                .out_bot_re(ob_re), .out_bot_im(ob_im));
-        end else begin : check_ab
-            ifft_asap_ab #(.N(N), .W(W), .TW_FILE(TW_FILE)) dut (
-                .clk(clk), .rst(rst), .in_valid(fft_valid), .m(slot),
-                .in_top_re(ht_re), .in_top_im(ht_im), .in_bot_re(hb_re), .in_bot_im(hb_im),
-                .out_valid(out_valid), .out_top_re(ot_re), .out_top_im(ot_im),
-                .out_bot_re(ob_re), .out_bot_im(ob_im));
+        if (S == $clog2(N)-1) begin : last_stage
+            assign {ot_re, ot_im, ob_re, ob_im} = {final_tr, final_ti, final_br, final_bi};
+            assign out_slot = slot - OFFSET; // the last butterfly has no slot port
+        end else begin : intermediate_stage
+            assign {ot_re, ot_im, ob_re, ob_im} = {dut.g[S].folded.yt_re, dut.g[S].folded.yt_im,
+                                                    dut.g[S].folded.yb_re, dut.g[S].folded.yb_im};
+            assign out_slot = dut.g[S].folded.slot;
         end
     endgenerate
 

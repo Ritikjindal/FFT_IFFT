@@ -25,9 +25,12 @@ module tb_ifft_asap_stage_a;
     hmul #(.N(N), .W(W), .H_FILE(H_FILE)) filter_mul (
         .m(slot), .in_top_re(ft_re), .in_top_im(ft_im), .in_bot_re(fb_re), .in_bot_im(fb_im),
         .out_top_re(ht_re), .out_top_im(ht_im), .out_bot_re(hb_re), .out_bot_im(hb_im));
-    ifft_asap_stage_a #(.N(N), .W(W), .TW_FILE(TW_FILE)) dut (
-        .m(slot), .in_top_re(ht_re), .in_top_im(ht_im), .in_bot_re(hb_re), .in_bot_im(hb_im),
-        .out_top_re(at_re), .out_top_im(at_im), .out_bot_re(ab_re), .out_bot_im(ab_im));
+    ifft_asap_core #(.N(N), .W(W), .TW_FILE(TW_FILE)) dut (
+        .clk(clk), .rst(rst), .in_valid(valid), .m(slot),
+        .in_top_re(ht_re), .in_top_im(ht_im), .in_bot_re(hb_re), .in_bot_im(hb_im),
+        .out_valid(), .out_top_re(), .out_top_im(), .out_bot_re(), .out_bot_im());
+    assign {at_re, at_im, ab_re, ab_im} = {dut.g[0].folded.yt_re, dut.g[0].folded.yt_im,
+                                           dut.g[0].folded.yb_re, dut.g[0].folded.yb_im};
 
     // Read reference rows as the stream runs. Both intermediate streams are W bits per field.
     task check_pair(input integer fd, input integer row, input [4*W-1:0] got,
