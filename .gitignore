@@ -2,3 +2,4 @@ sim_*
 /vectors/stage?_in_N*.hex
 /vectors/stage?_out_N*.hex
 /vectors/asap_stage?_out_N*.hex
+/model/__pycache__

@@ -3,6 +3,10 @@
 // vvp sim_cascade
 // Optional +CAPTURE=<file> saves the first run's measured output for software checks.
 // All file lengths and expected timings come from vectors, not paper constants.
+// Other sizes (16 .. 1024): pass N and both ROM paths, e.g. for N = 256
+//   -Ptb_cascade_naive.N=256 -Ptb_cascade_naive.TW_FILE=\"vectors/twiddle_A_N256.mem\"
+//   -Ptb_cascade_naive.H_FILE=\"vectors/h_rom_N256.hex\"
+// The vectors for that N must exist: python3 model/fft_fixed.py 256
 // Test twice: cold start, then reset during an active stream and restart with
 // the input frames rotated. The latter checks stale REOC data and valid flushing.
 `timescale 1ns/1ps
@@ -13,7 +17,7 @@ module tb_cascade_naive;
     localparam W = 17;
     localparam P = N/2;
     localparam CB = $clog2(P);
-    localparam MAXL = 4096;
+    localparam MAXL = 32*P;                        // array capacity: up to 32 frames (not a test value)
     localparam MAXD = 4*N;                         // latency search window
 
     reg clk = 0, rst = 1, in_valid = 0;
@@ -109,9 +113,12 @@ module tb_cascade_naive;
             // Locate the data itself; do not use out_valid to decide what to check.
             for (tap_no = 0; tap_no < 4; tap_no = tap_no + 1) begin
                 best_good = -1; best_d = 0;
+                // Count matching pairs from the start of the stream and stop at the
+                // first mismatch: a wrong offset fails within a pair or two, so large N
+                // stays fast. best_d is the offset with the longest matching run.
                 for (d = 0; d < MAXD; d = d + 1) begin
                     good = 0;
-                    for (k = 0; k < lines; k = k + 1)
+                    for (k = 0; k < lines && good == k; k = k + 1)
                         if (match(tap_no, d+k, row(k, first_frame))) good = good + 1;
                     if (good > best_good) begin best_good = good; best_d = d; end
                 end

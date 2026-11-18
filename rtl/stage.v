@@ -18,16 +18,20 @@ module stage #(
 
     // twiddle ROM: line k of the file is "wr wi", so wr at 2k and wi at 2k+1
     reg signed [TW_W-1:0] tw [0:2*NT-1];
-    // The ASAP wrappers pass an empty TW_FILE to select the project ROM for N.
-    localparam TW_ROM = TW_FILE != "" ? TW_FILE :
-                        N == 16   ? "vectors/twiddle_A_N16.mem" :
-                        N == 32   ? "vectors/twiddle_A_N32.mem" :
-                        N == 64   ? "vectors/twiddle_A_N64.mem" :
-                        N == 128  ? "vectors/twiddle_A_N128.mem" :
-                        N == 256  ? "vectors/twiddle_A_N256.mem" :
-                        N == 512  ? "vectors/twiddle_A_N512.mem" :
-                        N == 1024 ? "vectors/twiddle_A_N1024.mem" : "";
-    initial $readmemh(TW_ROM, tw);
+    // An empty TW_FILE selects the project ROM for N. Each name is its own
+    // literal: a ?: chain of strings is as wide as its longest name, so shorter
+    // names get leading zero bytes, which Icarus rejects (Vivado ignores them).
+    generate
+        if (TW_FILE != "")  begin : rom_file initial $readmemh(TW_FILE, tw); end
+        else if (N == 16)   begin : rom_16   initial $readmemh("vectors/twiddle_A_N16.mem", tw); end
+        else if (N == 32)   begin : rom_32   initial $readmemh("vectors/twiddle_A_N32.mem", tw); end
+        else if (N == 64)   begin : rom_64   initial $readmemh("vectors/twiddle_A_N64.mem", tw); end
+        else if (N == 128)  begin : rom_128  initial $readmemh("vectors/twiddle_A_N128.mem", tw); end
+        else if (N == 256)  begin : rom_256  initial $readmemh("vectors/twiddle_A_N256.mem", tw); end
+        else if (N == 512)  begin : rom_512  initial $readmemh("vectors/twiddle_A_N512.mem", tw); end
+        else if (N == 1024) begin : rom_1024 initial $readmemh("vectors/twiddle_A_N1024.mem", tw); end
+        else begin : rom_none initial $fatal(1, "stage: no twiddle ROM for N=%0d, pass TW_FILE", N); end
+    endgenerate
 
     // the butterfly: a + b on top, a - b on the bottom (before the multiply)
     wire signed [W-1:0] d_re, d_im;
