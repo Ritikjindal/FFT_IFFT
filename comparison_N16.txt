@@ -1,0 +1,18 @@
+ZedBoard N=16 | Naive vs. ASAP
+
+Vivado resource use (whole board design, including capture and readout)
+Resource                 Naive      ASAP   Saved by ASAP
+Slice LUTs                2814      2650             164
+Slice Registers           2012      1890             122
+DSPs                        32        32               0
+Block RAM Tile               2         2               0
+
+UART results (first frame checked against the fixed-point model)
+NAIVE: PASS (8 FFT pairs and 8 final IFFT pairs match)
+ASAP: PASS (8 FFT pairs and 8 final IFFT pairs match)
+
+Source files
+Naive utilization: D:\fpga_builds\capture_naive\capture.runs\impl_1\capture_system_wrapper_utilization_placed.rpt
+ASAP utilization:  D:\fpga_builds\capture_asap\capture.runs\impl_1\capture_system_wrapper_utilization_placed.rpt
+Naive UART capture: D:\tushar\Downloads\FFT_IFFT\capture_naive.txt
+ASAP UART capture:  D:\tushar\Downloads\FFT_IFFT\capture_asap.txt

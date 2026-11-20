@@ -1,0 +1,32 @@
+ZedBoard interleaved N=16 | Naive vs. Proposed II (ASAP)
+Two channels, common fabric clock: 20 MHz (50 ns per cycle)
+
+Vivado post-placement resource use (whole board design)
+Resource                 Naive      ASAP   Saved by ASAP
+Slice LUTs               3,164     2,975             189
+Slice Registers          2,153     2,024             129
+DSPs                        32        32               0
+Block RAM Tile               2         2               0
+
+Routed timing and board test
+NAIVE: WNS +1.613 ns, TNS 0.000 ns, hold slack +0.041 ns.
+  FPGA self-test PASS: all 11 two-channel frames and output-valid timing.
+  UART check PASS: first frame's 16 FFT rows and 16 final X/Y rows match.
+  First FFT pair: cycle 15. First final X/Y samples: cycle 33 (1.65 us).
+ASAP: WNS +1.061 ns, TNS 0.000 ns, hold slack +0.049 ns.
+  FPGA self-test PASS: all 11 two-channel frames and output-valid timing.
+  UART check PASS: first frame's 16 FFT rows and 16 final X/Y rows match.
+  First FFT pair: cycle 15. First final X/Y samples: cycle 30 (1.50 us).
+
+ASAP first final output arrives 3 cycles (150 ns) earlier.
+Cycle 0 is the first input row. Latencies exclude button debounce and UART.
+
+Source files (relative to the repository root)
+sim_interleaved_board/il_naive_20mhz/capture.runs/impl_1/capture_system_wrapper_utilization_placed.rpt
+sim_interleaved_board/il_naive_20mhz/capture.runs/impl_1/capture_system_wrapper_timing_summary_routed.rpt
+capture_il_naive_N16.txt
+sim_interleaved_board/il_naive_20mhz/capture.runs/synth_1/vectors/fpga_il_info.mem
+sim_interleaved_board/il_asap_20mhz/capture.runs/impl_1/capture_system_wrapper_utilization_placed.rpt
+sim_interleaved_board/il_asap_20mhz/capture.runs/impl_1/capture_system_wrapper_timing_summary_routed.rpt
+capture_il_asap_N16.txt
+sim_interleaved_board/il_asap_20mhz/capture.runs/synth_1/vectors/fpga_il_info.mem

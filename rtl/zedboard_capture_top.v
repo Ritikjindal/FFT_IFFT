@@ -5,23 +5,24 @@
 // No expected number is typed in here. fpga_info_N<N>.mem (from model/fft_fixed.py)
 // gives the row count and the model's first-output cycles; the other fpga_*_N<N>.mem
 // files give the data. LEDs stay latched until the next accepted press.
-// The first frame (N/2 pairs) of both streams is also kept for the processor to read
+// The first frame (N/2 rows, or N rows for two channels) is kept for the processor to read
 // over AXI GPIO. ILA: trigger on in_valid; capture cycle, fft_valid/fft_pair,
 // out_valid/ifft_pair, mismatch.
 module zedboard_capture_top #(
     parameter N = 16,
     parameter USE_ASAP = 1,
     parameter MAX_FRAMES = 16,             // ROM capacity in frames, not a test value
-    parameter DEBOUNCE_BITS = 20
+    parameter DEBOUNCE_BITS = 20,
+    parameter INTERLEAVED = 0
 ) (
     input clk,
     input start_btn,
-    input [$clog2(N/2)+3:0] read_control,  // AXI GPIO channel 1: {ack, stream, pair, component}
+    input [$clog2(INTERLEAVED ? N : N/2)+3:0] read_control, // {ack, stream, row, component}
     output [31:0] read_data,               // AXI GPIO channel 2; both channels use clk
     output reg pass_led = 0,
     output reg fail_led = 0
 );
-    localparam P     = N / 2;              // pairs per frame
+    localparam P     = INTERLEAVED ? N : N / 2; // rows per capture
     localparam B     = $clog2(P);          // pair address bits
     localparam DEPTH = MAX_FRAMES * P;     // ROM rows
     localparam AW    = $clog2(DEPTH);
@@ -43,14 +44,22 @@ module zedboard_capture_top #(
             debounce_count <= debounce_count + 1'b1;
     end
 
-    // ---------------- ROMs, all written by model/fft_fixed.py
+    // ---------------- ROMs from the fixed-point reference vectors
     reg [15:0] info [0:3];                 // rows, FFT first, ASAP first, naive first
     reg [63:0] stimulus_rom [0:DEPTH-1];
     reg [67:0] fft_rom      [0:DEPTH-1];
     reg [63:0] ifft_rom     [0:DEPTH-1];
     // One literal file name per size (a ?: chain of names pads the shorter ones).
     generate
-        if (N == 16) begin : roms_16
+        if (INTERLEAVED) begin : roms_interleaved
+            initial begin
+                $readmemh("vectors/fpga_il_info.mem", info);
+                $readmemh("vectors/fpga_il_input.mem", stimulus_rom);
+                $readmemh("vectors/fpga_il_fft_out.mem", fft_rom);
+                $readmemh("vectors/fpga_il_out.mem", ifft_rom);
+            end
+        end
+        else if (N == 16) begin : roms_16
             initial begin
                 $readmemh("vectors/fpga_info_N16.mem", info);
                 $readmemh("vectors/fpga_input_N16.mem", stimulus_rom);
@@ -156,7 +165,25 @@ module zedboard_capture_top #(
     wire [63:0] ifft_pair;
 
     generate
-        if (USE_ASAP) begin : asap
+        if (INTERLEAVED && USE_ASAP) begin : il_asap
+            cascade_il_asap #(.N(N)) dut (
+                .clk(clk), .rst(!running), .in_valid(in_valid),
+                .in_top_re(input_pair[63:48]), .in_top_im(input_pair[47:32]),
+                .in_bot_re(input_pair[31:16]), .in_bot_im(input_pair[15:0]),
+                .fft_valid(fft_valid), .fft_pair(fft_pair), .out_valid(out_valid),
+                .out_top_re(ifft_pair[63:48]), .out_top_im(ifft_pair[47:32]),
+                .out_bot_re(ifft_pair[31:16]), .out_bot_im(ifft_pair[15:0]),
+                .ifft_valid(), .ifft_pair());
+        end else if (INTERLEAVED) begin : il_naive
+            cascade_il_naive #(.N(N)) dut (
+                .clk(clk), .rst(!running), .in_valid(in_valid),
+                .in_top_re(input_pair[63:48]), .in_top_im(input_pair[47:32]),
+                .in_bot_re(input_pair[31:16]), .in_bot_im(input_pair[15:0]),
+                .fft_valid(fft_valid), .fft_pair(fft_pair), .out_valid(out_valid),
+                .out_top_re(ifft_pair[63:48]), .out_top_im(ifft_pair[47:32]),
+                .out_bot_re(ifft_pair[31:16]), .out_bot_im(ifft_pair[15:0]),
+                .ifft_valid(), .ifft_pair());
+        end else if (USE_ASAP) begin : asap
             cascade_asap #(.N(N), .TW_FILE(""), .H_FILE("")) dut (
                 .clk(clk), .rst(!running), .in_valid(in_valid),
                 .in_top_re(input_pair[63:48]), .in_top_im(input_pair[47:32]),

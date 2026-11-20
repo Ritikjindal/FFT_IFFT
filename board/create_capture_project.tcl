@@ -1,10 +1,24 @@
-# vivado -mode batch -source board/create_capture_project.tcl -tclargs NEW_DIR asap|naive
-if {$argc != 2} {error "Expected a new project directory and asap or naive"}
-lassign $argv project_dir mode
-if {$mode ni {asap naive}} {error "Select asap or naive"}
+# Vivado -tclargs NEW_DIR asap|naive|il_asap|il_naive ?N? ?CLOCK_MHZ?
+if {$argc < 2 || $argc > 4} {error "Usage: NEW_DIR asap|naive|il_asap|il_naive ?N? ?CLOCK_MHZ?"}
+lassign $argv project_dir mode capture_n clock_mhz
+if {$mode ni {asap naive il_asap il_naive}} {error "Select asap, naive, il_asap or il_naive"}
+set interleaved [expr {$mode in {il_asap il_naive}}]
+set use_asap [expr {$mode in {asap il_asap}}]
+if {$capture_n eq ""} {set capture_n 16}
+if {$capture_n ni {16 32 64 128 256 512 1024}} {error "N must be a supported power of two from 16 to 1024"}
+if {$clock_mhz eq ""} {set clock_mhz 25}
+if {![string is double -strict $clock_mhz] || !($clock_mhz > 0 && $clock_mhz < Inf)} {
+    error "CLOCK_MHZ must be a positive frequency"
+}
 if {[file exists $project_dir]} {error "Choose a new directory: $project_dir"}
+set project_dir [file normalize $project_dir]
 set here [file dirname [file normalize [info script]]]
 set repo [file dirname $here]
+# One ack bit, one stream bit, two component bits, and the row address.
+set capture_rows [expr {$interleaved ? $capture_n : $capture_n / 2}]
+for {set pairs $capture_rows; set gpio_width 4} {$pairs > 1} {set pairs [expr {$pairs / 2}]} {
+    incr gpio_width
+}
 set boards [get_board_parts -quiet digilentinc.com:zedboard:part0:*]
 if {![llength $boards]} {error "Install the Digilent ZedBoard board files in Vivado"}
 create_project capture $project_dir -part xc7z020clg484-1
@@ -15,12 +29,12 @@ create_bd_design capture_system
 create_bd_cell -type ip -vlnv xilinx.com:ip:processing_system7:* ps7
 apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
     -config {make_external "FIXED_IO, DDR" apply_board_preset "1" Master "Disable" Slave "Disable"} [get_bd_cells ps7]
-set_property -dict [list CONFIG.PCW_USE_M_AXI_GP0 1 CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ 25] [get_bd_cells ps7]
+set_property -dict [list CONFIG.PCW_USE_M_AXI_GP0 1 CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $clock_mhz] [get_bd_cells ps7]
 
 create_bd_cell -type module -reference zedboard_capture_top frame
-set_property CONFIG.USE_ASAP [expr {$mode eq "asap"}] [get_bd_cells frame]
+set_property -dict [list CONFIG.N $capture_n CONFIG.USE_ASAP $use_asap CONFIG.INTERLEAVED $interleaved] [get_bd_cells frame]
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:* gpio
-set_property -dict [list CONFIG.C_IS_DUAL 1 CONFIG.C_GPIO_WIDTH 7 CONFIG.C_ALL_OUTPUTS 1 \
+set_property -dict [list CONFIG.C_IS_DUAL 1 CONFIG.C_GPIO_WIDTH $gpio_width CONFIG.C_ALL_OUTPUTS 1 \
     CONFIG.C_GPIO2_WIDTH 32 CONFIG.C_ALL_INPUTS_2 1] [get_bd_cells gpio]
 create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:* capture_axi
 set_property CONFIG.NUM_SI 1 [get_bd_cells capture_axi]
@@ -48,5 +62,12 @@ set_property synth_checkpoint_mode None $bd
 add_files -norecurse [make_wrapper -files $bd -top]
 set_property top capture_system_wrapper [get_filesets sources_1]
 add_files -fileset constrs_1 [file join $here capture.xdc]
-set_property STEPS.SYNTH_DESIGN.TCL.PRE [file join $here stage_capture_roms.tcl] [get_runs synth_1]
+# Synthesis runs in a separate Tcl process, so write the selected size into its hook.
+set stage_hook [file join $project_dir stage_capture_roms_for_project.tcl]
+set hook_file [open $stage_hook w]
+puts $hook_file [list set capture_n $capture_n]
+puts $hook_file [list set capture_mode $mode]
+puts $hook_file [list source [file join $here stage_capture_roms.tcl]]
+close $hook_file
+set_property STEPS.SYNTH_DESIGN.TCL.PRE $stage_hook [get_runs synth_1]
 update_compile_order -fileset sources_1

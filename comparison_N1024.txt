@@ -1,0 +1,45 @@
+ZedBoard N=1024 | Naive vs. ASAP
+
+Vivado resource use at 20 MHz (post-synthesis, whole board design)
+Both builds include the capture and readout logic.
+Resource                 Naive      ASAP   Saved by ASAP
+Slice LUTs              33,666    16,457          17,209
+Slice Registers         67,926     4,429          63,497
+DSPs                        80        80               0
+Block RAM Tile            29.5      29.5             0.0
+
+Implementation and board results
+NAIVE, 20 MHz: placement failed (Vivado Place 30-4: high design utilization).
+               No routed timing, bitstream, or UART capture.
+ASAP, 20 MHz: routed but failed setup timing (WNS -26.310 ns, TNS -16962.996 ns,
+              1065 failing setup endpoints).
+ASAP, 10 MHz: routed and met timing (WNS +12.833 ns, TNS 0.000 ns,
+              hold slack +0.019 ns).
+              UART PASS: 512 FFT pairs and 512 final IFFT pairs from the first
+              frame match the fixed-point model. The FPGA PASS covers
+              11 frames and their output-valid timing.
+
+ASAP 10 MHz build used for the board test (whole board design)
+Resource               Synthesized    Placed
+Slice LUTs                  14,020    13,601
+Slice Registers              4,365     4,298
+DSPs                            80        80
+Block RAM Tile                45.5      45.5
+
+First-output schedule (cycle 0 = first FFT input pair)
+FFT: cycle 767 in both designs. Final IFFT: naive 1743, ASAP 1278.
+ASAP saves 465 cycles (26.7%) at a common clock.
+At 10 MHz, the ASAP schedule corresponds to 127.8 us to the first final
+IFFT pair. The board self-test checks the ASAP schedule. The naive schedule
+is from the reference model and has no N=1024 board measurement.
+
+Source files (relative to the repository root)
+Naive 20 MHz utilization: sim_capture_project_sizes/naive/capture.runs/synth_1/capture_system_wrapper_utilization_synth.rpt
+ASAP 20 MHz utilization: sim_capture_project_sizes/asap/capture.runs/synth_1/capture_system_wrapper_utilization_synth.rpt
+Naive placement log: sim_capture_project_sizes/naive/capture.runs/impl_1/runme.log
+ASAP 20 MHz timing: sim_capture_project_sizes/asap/capture.runs/impl_1/capture_system_wrapper_timing_summary_routed.rpt
+ASAP 10 MHz synthesized utilization: sim_capture_project_sizes/asap_10mhz/capture.runs/synth_1/capture_system_wrapper_utilization_synth.rpt
+ASAP 10 MHz placed utilization: sim_capture_project_sizes/asap_10mhz/capture.runs/impl_1/capture_system_wrapper_utilization_placed.rpt
+ASAP 10 MHz timing: sim_capture_project_sizes/asap_10mhz/capture.runs/impl_1/capture_system_wrapper_timing_summary_routed.rpt
+ASAP 10 MHz UART capture: capture_asap_1024.txt
+Schedule: vectors/fpga_info_N1024.mem

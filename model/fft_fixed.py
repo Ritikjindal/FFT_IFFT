@@ -188,10 +188,13 @@ def test_frames(N, rng):
     ]
 
 # ------------------------------------------------ main
-def main(N=16, stage_vectors=False):
+def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
     n = int(math.log2(N))
     half = N // 2
-    out_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectors")
+    default_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "vectors")
+    out_dir = os.path.realpath(output_dir if output_dir is not None else default_dir)
+    if unity_filter and os.path.normcase(out_dir) == os.path.normcase(os.path.realpath(default_dir)):
+        raise ValueError("Unity-filter vectors require a separate output directory.")
     os.makedirs(out_dir, exist_ok=True)
     P = lambda name: os.path.join(out_dir, f"{name}_N{N}.{ 'mem' if name.startswith('twiddle') else 'hex'}")
     rng = np.random.default_rng(7)
@@ -238,14 +241,18 @@ def main(N=16, stage_vectors=False):
     xq = frames[0][1]
     Xpos, _ = dif_fixed(xq)
 
-    # ---- 3. multiply by H (real 7-tap filter), H stored in FFT output order
-    M = 7
-    h = rng.uniform(-1, 1, M)
-    H = np.fft.fft(np.pad(h, (0, N - M)))
-    sH = max(0, math.ceil(math.log2(np.max(np.abs(np.concatenate([H.real, H.imag]))) + 1e-12)) + 1)
-    Hs = H / 2 ** sH                                       # every |re|, |im| below 1
+    # ---- 3. Multiply by H, stored in FFT output order.
+    if unity_filter:
+        Hs = np.full(N, MAXV / (1 << 15), dtype=complex)
+        print("\nUnity filter: all bins use 0x7fff + j0 (closest Q15 value to 1)")
+    else:
+        M = 7
+        h = rng.uniform(-1, 1, M)
+        H = np.fft.fft(np.pad(h, (0, N - M)))
+        sH = max(0, math.ceil(math.log2(np.max(np.abs(np.concatenate([H.real, H.imag]))) + 1e-12)) + 1)
+        Hs = H / 2 ** sH
+        print(f"\nH scaled by 2^-{sH}")
     Hq = {k: (to_q15(Hs[k].real), to_q15(Hs[k].imag)) for k in range(N)}
-    print(f"\nH scaled by 2^-{sH}")
     write_pairs(P("h_rom"), [(Hq[bitrev(a, n)], Hq[bitrev(b, n)]) for a, b in last], fmt=h16)
     Ypos = [cmult_q15(*Xpos[p], *Hq[bitrev(p, n)]) for p in range(N)]
 
@@ -256,10 +263,10 @@ def main(N=16, stage_vectors=False):
     yinside, _ = dif_fixed(Ynat, inverse=True, shift=False)
     ypos = [(sat16(r), sat16(i)) for r, i in yinside]      # output port: back to 16 bits
     yfix = to_natural(to_complex(ypos))
-    # what it should be: circular conv of x and h, times the cascade scale 2^-sH
-    yref = np.fft.ifft(np.fft.fft(to_complex(xq)) * H) / 2 ** sH
+    # Floating-point reference with the same scaled filter response.
+    yref = np.fft.ifft(np.fft.fft(to_complex(xq)) * Hs)
     snr2 = sqnr_db(yref, yfix)
-    allok &= check(f"fixed cascade vs float convolution (scale 2^-{sH}): {snr2:.1f} dB", snr2 > 40)
+    allok &= check(f"fixed cascade vs floating-point reference: {snr2:.1f} dB", snr2 > 40)
     nsat = sum(1 for p, q in zip(yinside, ypos) for c, d in zip(p, q) if c != d)
     allok &= check(f"no outputs clipped at the 16-bit port ({nsat} found)", nsat == 0)
 
@@ -385,7 +392,7 @@ def main(N=16, stage_vectors=False):
                    len(asap_rows) == len(frames) * half and asap_rows == asap_out)
     allok &= check("asap_out frame 0 matches the first-frame cascade result", asap_rows[:half] == first_frame)
 
-    print(f"\nFiles written to vectors/ for N = {N}:")
+    print(f"\nFiles written to {out_dir} for N = {N}:")
     stage_files = [f"stage{L}_{d}" for L in saved_stages for d in ("in", "out")]
     for name in stage_files + ["twiddle_A", "fft_in", "fft_out", "h_rom",
                                "hmul_out", "reoc_out", "naive_out", "asap_out", *inverse_stage_files, "timing"]:
@@ -400,5 +407,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate fixed-point FFT–IFFT test vectors.")
     parser.add_argument("N", nargs="?", type=int, default=16)
     parser.add_argument("--stage-vectors", action="store_true", help="also write individual stage inputs and outputs")
+    parser.add_argument("--unity-filter", action="store_true", help="use 0x7fff + j0 for every filter bin")
+    parser.add_argument("--output-dir", help="directory for generated vectors")
     args = parser.parse_args()
-    sys.exit(0 if main(args.N, args.stage_vectors) else 1)
+    if args.unity_filter and not args.output_dir:
+        parser.error("--unity-filter requires a separate --output-dir")
+    try:
+        ok = main(args.N, args.stage_vectors, unity_filter=args.unity_filter, output_dir=args.output_dir)
+    except ValueError as error:
+        parser.error(str(error))
+    sys.exit(0 if ok else 1)

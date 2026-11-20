@@ -55,12 +55,12 @@ is held for readout is ignored. Re-arm the receiver before each new press.
 ## Read the text file
 
 The file starts with `BEGIN ASAP PASS` (or the actual design and LED result),
-then `FFT`, eight rows, `IFFT`, eight rows, and `END`. Each row is one clock
+then `FFT`, N/2 rows, `IFFT`, N/2 rows, and `END`. Each row is one clock
 pair in hardware order: top real, top imaginary, bottom real, bottom imaginary.
 FFT fields use five hex digits for 17-bit two's complement; final IFFT fields
 use four digits for 16 bits. Each has 15 fractional bits. The FFT is sampled
 before the H multiplier. The two IFFT architectures emit different row orders,
-so the receiver uses `asap_out_N16.hex` or `naive_out_N16.hex` respectively.
+so the receiver uses `asap_out_N<N>.hex` or `naive_out_N<N>.hex` respectively.
 
 ## Simulation capture
 
@@ -82,8 +82,22 @@ python board/receive_capture.py --input path/to/capture_asap_sim.txt --output ch
 
 ## Other sizes
 
-`zedboard_capture_top` and `zedboard_selftest_top` take a parameter `N`
-(16 to 1024) and load the matching `fpga_*_N<N>.mem` files. The LED self-test
-works at any of these sizes. The processor readout path (`create_capture_project.tcl`
-GPIO width 7, `capture_main.c`, `receive_capture.py`) is written for N = 16;
-at another N the control word is `log2(N/2) + 4` bits wide.
+`create_capture_project.tcl` accepts the FFT size and clock in MHz after the
+project directory and cascade mode. For example, create the 1024-point ASAP
+project at 20 MHz with:
+
+```powershell
+vivado -mode batch -source board/create_capture_project.tcl -tclargs D:/fpga_builds/capture_asap_1024 asap 1024 20
+```
+
+The project stages the matching ROMs and sets the GPIO control width to
+`log2(N/2) + 4`. Build the C app against the platform exported from that project
+so the BSP provides the matching GPIO width. For a 1024-point capture, run:
+
+```powershell
+python board/receive_capture.py --port COM3 --size 1024 --output capture_asap_1024.txt
+```
+
+Replace COM3 with the board's UART port. The size defaults to 16 for existing
+commands. For simulation, set the testbench's `N` parameter and pass that same
+size to the receiver when checking its text file.
