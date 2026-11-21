@@ -1,10 +1,6 @@
-// rtl/core.v
-// Shared stage chain for the FFT and the naive IFFT (not the ASAP IFFT).
-// Input pairs already have the arrangement required by stage A.
-// The caller supplies stage A's label in_lab, advancing modulo N/2 every
-// clock, including fill/drain cycles. Frames are continuous; there is no stall.
-// No input pre-DSD, width conversion, counter, or valid pipeline lives here.
-// N is a power of two, N >= 4. W and TW_W follow stage.v and dsd.v.
+// Stage + DSD chain shared by the FFT and the naive IFFT.
+// Inputs must already be paired for stage A. in_lab is stage A's label and
+// must advance by one every clock (frames back to back, no stalls).
 module core #(
     parameter N       = 16,
     parameter W       = 17,
@@ -14,7 +10,7 @@ module core #(
     parameter TW_FILE = "vectors/twiddle_A_N16.mem"
 ) (
     input                    clk,
-    input                    rst,                  // synchronous, active high
+    input                    rst,
     input  [$clog2(N/2)-1:0] in_lab,               // stage A label now
     input  signed [W-1:0]    in_top_re, in_top_im, in_bot_re, in_bot_im,
     output [$clog2(N/2)-1:0] out_lab,              // last-stage label now
@@ -23,8 +19,7 @@ module core #(
     localparam S  = $clog2(N);
     localparam CB = $clog2(N/2);
 
-    // Starts relative to stage A, excluding the FFT's input pre-DSD.
-    // Sum the preceding interstage delays: 0, 4, 6, 7 for N = 16.
+    // start of stage s relative to stage A: 0, 4, 6, 7 for N = 16
     function integer offset_of(input integer s);
         integer j;
         begin
@@ -50,7 +45,7 @@ module core #(
             localparam integer OFFSET = offset_of(s);
             localparam integer SPAN   = N >> (s + 1);
 
-            // CB-bit subtraction wraps modulo N/2, just as in fft.v.
+            // wraps modulo N/2
             wire [CB-1:0] lab = in_lab - OFFSET;
             wire [CB-1:0] k   = (lab & (SPAN - 1)) << s;
 

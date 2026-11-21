@@ -1,10 +1,6 @@
-// Standalone shared-core test; no change to fft.v is needed to run it.
-// INV=0: stageA_in -> core(SHIFT=1, INV=0) -> fft_out (17 bits).
-// INV=1: reoc_out  -> core(SHIFT=0, INV=1) -> sat16 -> naive_out.
-// sat16 below is ONLY a test adapter for the existing 16-bit inverse vectors;
-// core.v itself keeps 17-bit outputs. No IFFT wrapper is implemented here.
-// Measure the data offset first, then compare to the model timing file.
-// Run from the repo root (append -P tb_core.INV=1 for the inverse test):
+// Testbench for rtl/core.v on its own.
+// INV=0: stageA_in -> core -> fft_out.  INV=1: reoc_out -> core -> sat16 -> naive_out.
+// Run from the repo root (add -P tb_core.INV=1 for the inverse):
 //  iverilog -g2012 -s tb_core -o sim_core tb/tb_core.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v
 //  vvp sim_core
 `timescale 1ns/1ps
@@ -52,8 +48,7 @@ module tb_core;
         end
     endtask
 
-    // Return raw 16-bit port encoding, zero-extended to the capture word.
-    // Forward-mode comparisons retain all 17 bits instead.
+    // inverse: saturate to 16 bits like the IFFT port; forward: keep 17 bits
     function [W-1:0] compare_word(input signed [W-1:0] value);
         begin
             if (!INV)             compare_word = value;
@@ -91,12 +86,12 @@ module tb_core;
                 $fatal(1, "Unknown/missing vector word %0d", i);
         for (i = 0; i < 4; i = i + 1)
             if (^timing[i] === 1'bx) $fatal(1, "Unknown/missing timing word %0d", i);
-        // The standalone core starts at stage A, without the front pre-DSD.
+        // no pre-DSD here, so the forward delay is FFT latency - N/4
         model_delay = INV ? timing[2] - timing[1] : timing[0] - N/4;
 
         in_lab = 0; it_re = 0; it_im = 0; ib_re = 0; ib_im = 0;
         @(negedge clk); @(negedge clk);
-        rst = 0;                              // standalone stage-A cycle 0
+        rst = 0;
         for (c = 0; c < lines + MAXD; c = c + 1) begin
             in_lab = c % P;
             if (c < lines) begin

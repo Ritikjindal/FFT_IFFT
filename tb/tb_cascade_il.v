@@ -1,19 +1,12 @@
-// tb/tb_cascade_il.v
-// Two-channel interleaved cascades: Proposed II (ASAP = 1) and the naive baseline (ASAP = 0).
+// Testbench for the interleaved cascades: Proposed II (ASAP = 1) and the baseline (ASAP = 0).
 // Run from the repo root, after  python3 model/fft_fixed.py N  and  python3 model/fft_interleaved.py N:
 //   iverilog -g2012 -s tb_cascade_il -o sim_il tb/tb_cascade_il.v rtl/cascade_il_asap.v \
 //     rtl/cascade_il_naive.v rtl/fft_il.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v \
 //     rtl/dsd.v rtl/hmul.v rtl/reoc.v rtl/ifft_naive.v rtl/ifft_asap.v rtl/ifft_asap_core.v
 //   vvp sim_il
 // Other designs and sizes: add  -Ptb_cascade_il.ASAP=0  and/or  -Ptb_cascade_il.N=256
-//
-// Three streams are checked on every clock, each against its own vector file:
-//   FFT output (17 bits), IFFT output before de-interleaving, and the output port.
-// Each stream's valid must rise exactly on the cycle in vectors/il_timing_N<N>.hex
-// (from the model's schedule, not the paper), stay high for exactly as many lines
-// as were sent, and every line must match bit for bit.
-// Before the real run, the testbench resets in the middle of an active stream
-// and checks that all three valids drop at once.
+// Checks the FFT output, the IFFT output and the port every clock, data and valid,
+// against the model's files and vectors/il_timing_N<N>.hex.
 `timescale 1ns/1ps
 module tb_cascade_il #(parameter N = 16, parameter ASAP = 1);
     localparam W = 17;
@@ -46,7 +39,7 @@ module tb_cascade_il #(parameter N = 16, parameter ASAP = 1);
     endgenerate
 
     reg [15:0] timing [0:4];
-    reg [W-1:0] fr, fi, gr, gi;                    // expected FFT pair, 17-bit fields
+    reg [W-1:0] fr, fi, gr, gi;                    // expected FFT pair
     reg [15:0]  ar, ai, br, bi;                    // expected IFFT pair
     reg [15:0]  pr, pi, qr, qi;                    // expected port pair
     integer first_fft, first_ifft, first_out;
@@ -80,7 +73,7 @@ module tb_cascade_il #(parameter N = 16, parameter ASAP = 1);
             $sformat(path, "vectors/il_naive_out_N%0d.hex", N);  open_or_die(fd_out, path);
         end
 
-        // ---- reset in the middle of an active stream
+        // reset in the middle of a stream first
         repeat (2) @(negedge clk);
         rst = 0; in_valid = 1; it_re = 123; ib_im = -456;
         repeat (first_out + 3) @(negedge clk);
@@ -90,7 +83,6 @@ module tb_cascade_il #(parameter N = 16, parameter ASAP = 1);
         if ({out_valid, ifft_valid, fft_valid} !== 3'b000) $fatal(1, "Reset did not flush the valids");
         rst = 0;
 
-        // ---- the real run: one input line per clock, three streams checked every clock
         cycle = 0; sent = 0; n_fft = 0; n_ifft = 0; n_out = 0;
         while (cycle <= sent + first_out) begin
             fields = $fscanf(fd_in, "%h %h %h %h", it_re, it_im, ib_re, ib_im);

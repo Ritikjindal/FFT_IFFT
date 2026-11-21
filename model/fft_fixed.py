@@ -1,9 +1,6 @@
 """
-Bit-exact fixed-point model of the FFT-IFFT cascade. Day 3 of the plan.
-
-This computes exactly the integers the Verilog must produce, following
-docs/conventions.md rule by rule. It reuses the graph and schedules from
-fft_model.py, so the structure is identical to the float model.
+Bit-exact fixed-point model of the FFT-IFFT cascade. Produces the exact integers the
+Verilog must produce (docs/conventions.md). Reuses the graph and schedules from fft_model.py.
 
 Run:  python3 model/fft_fixed.py          (N = 16)
       python3 model/fft_fixed.py 64
@@ -28,8 +25,7 @@ Every .hex line is four hex fields: top_re top_im bot_re bot_im
 (two fields for the .mem file). Negative numbers are two's complement.
 Width: values inside the cascade are DATA_BITS = 17 bits (5 hex digits).
 Port and ROM values are 16 bits (4 hex digits): fft_in, h_rom, twiddle, naive_out, asap_out.
-The stage A, FFT and naive cascade files hold all test frames back to back
-(see test_frames), including every corner case. The Verilog must match every line exactly.
+All files hold every test frame back to back (see test_frames).
 """
 import argparse
 import math
@@ -45,7 +41,7 @@ DATA_BITS = 17                                   # inside width: 16 + 1 guard bi
 DMAX, DMIN = 2 ** (DATA_BITS - 1) - 1, -2 ** (DATA_BITS - 1)   # 65535, -65536
 
 
-# ------------------------------------------------ the hardware rules
+# the hardware rules
 def sat16(v):
     """Clamp to a signed 16-bit range. Used at the ports and for ROM values."""
     return MAXV if v > MAXV else MINV if v < MINV else v
@@ -84,17 +80,17 @@ def twiddle_q15(N, k, inverse=False):
     return wr, (s if inverse else -s)
 
 
-# ------------------------------------------------ the fixed-point transform
+# the fixed-point transform
 def butterfly_q15(a, b, N, k, inverse=False, shift=True):
     """One DIF butterfly, in exactly the conventions.md order.
     a, b are (re, im) integer pairs. Returns (top, bottom).
     shift=True (FFT): divide by 2 with rounding. shift=False (IFFT): just saturate."""
-    sr, si = a[0] + b[0], a[1] + b[1]          # DATA_BITS + 1 wide, no rounding yet
+    sr, si = a[0] + b[0], a[1] + b[1]
     dr, di = a[0] - b[0], a[1] - b[1]
     fix = round_shift1 if shift else sat_d
     top = (fix(sr), fix(si))
     bot = (fix(dr), fix(di))
-    if k != 0:                                 # k = 0 means W = 1: skip the multiply
+    if k != 0:                                 # W^0 = 1: no multiply
         wr, wi = twiddle_q15(N, k, inverse)
         bot = cmult_q15(bot[0], bot[1], wr, wi)
     return top, bot
@@ -119,7 +115,7 @@ def dif_fixed(v, inverse=False, shift=True):
     return v, trace
 
 
-# ------------------------------------------------ file writing
+# file writing
 def h16(v):
     """16-bit value as 4 hex digits (ports and ROMs)."""
     return format(v & 0xFFFF, "04x")
@@ -145,7 +141,7 @@ def write_twiddles(path, N, ks, inverse=False):
             f.write(f"{h16(wr)} {h16(wi)}\n")
 
 
-# ------------------------------------------------ helpers for the checks
+# helpers for the checks
 def to_complex(v):
     return np.array([complex(r, i) for r, i in v]) / 32768.0
 
@@ -161,7 +157,7 @@ def check(name, ok):
 
 
 
-# ------------------------------------------------ test inputs
+# test inputs
 def test_frames(N, rng):
     """List of (name, samples, min_db). min_db is the accuracy the frame must reach.
     None means the frame is meant to overflow: it only tests that saturation matches.
@@ -170,7 +166,7 @@ def test_frames(N, rng):
     q = lambda c: (to_q15(c.real), to_q15(c.imag))
     M, m = MAXV, MINV
     n = np.arange(N)
-    def disk(r):                             # random points inside a circle of radius r
+    def disk(r):                             # random points inside radius r
         return r * np.sqrt(rng.uniform(0, 1, N)) * np.exp(2j * np.pi * rng.uniform(0, 1, N))
     return [
         ("random, |x| <= 1",          [q(c) for c in disk(0.999)], 45),
@@ -181,13 +177,13 @@ def test_frames(N, rng):
         ("alternating +max/-max",     [(M, 0) if i % 2 == 0 else (m, 0) for i in range(N)], 45),
         ("full-scale tone, bin 1",    [q(0.999 * np.exp(2j * np.pi * n_ / N)) for n_ in n], 45),
         ("all zeros",                 [(0, 0)] * N, 45),
-        # These two overflowed with 16 bits inside. With the guard bit they must not.
+        # these two overflowed with 16 bits inside; the guard bit fixes that
         ("square corners, |x| = 1.41", [q(c) for c in rng.choice([1, -1], N) * 0.999 + 1j * rng.choice([1, -1], N) * 0.999], 45),
         ("all -32768 - 32768j",        [(m, m)] * N, 45),
         ("random, any 16-bit value",   [(int(r), int(i)) for r, i in rng.integers(MINV, MAXV + 1, (N, 2))], 45),
     ]
 
-# ------------------------------------------------ main
+# main
 def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
     n = int(math.log2(N))
     half = N // 2
@@ -200,13 +196,13 @@ def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
     rng = np.random.default_rng(7)
     allok = True
 
-    # ---- 1. test inputs: several frames, from gentle to nasty
+    # test inputs
     frames = test_frames(N, rng)
     print(f"Fixed-point FFT, N = {N}, {len(frames)} test frames")
 
-    # ---- 2. FFT on every frame
+    # FFT on every frame
     n_stages = int(math.log2(N))
-    letters = "ABCDEFGHIJ"[:n_stages]              # A, B, C, D for N = 16
+    letters = "ABCDEFGHIJ"[:n_stages]
     saved_stages = letters if stage_vectors else ""
     stage_in  = {L: [] for L in saved_stages}
     stage_out = {L: [] for L in saved_stages}
@@ -217,7 +213,7 @@ def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
         # largest value anywhere inside the FFT, as a fraction of the 17-bit limit
         peak = max(abs(c) for _, outs_s in trace for pair in outs_s for z in pair for c in z)
         allok &= check(f"{name:28s} biggest value inside: {peak / 32768:.2f} (limit 2.0)", peak < DMAX)
-        if min_db is not None:               # |x| <= 1: must be accurate, not just bit-exact
+        if min_db is not None:
             ref = to_natural(dif_transform(to_complex(xq))) / N   # hardware output is X / N
             snr = sqnr_db(ref, to_natural(to_complex(Xpos)))
             allok &= check(f"{name:28s} fixed vs float: {snr:6.1f} dB (need {min_db})", snr > min_db)
@@ -241,7 +237,7 @@ def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
     xq = frames[0][1]
     Xpos, _ = dif_fixed(xq)
 
-    # ---- 3. Multiply by H, stored in FFT output order.
+    # multiply by H, stored in FFT output order
     if unity_filter:
         Hs = np.full(N, MAXV / (1 << 15), dtype=complex)
         print("\nUnity filter: all bins use 0x7fff + j0 (closest Q15 value to 1)")
@@ -256,27 +252,22 @@ def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
     write_pairs(P("h_rom"), [(Hq[bitrev(a, n)], Hq[bitrev(b, n)]) for a, b in last], fmt=h16)
     Ypos = [cmult_q15(*Xpos[p], *Hq[bitrev(p, n)]) for p in range(N)]
 
-    # ---- 4. IFFT. It takes Y in natural order (Y_i, Y_{i+N/2}), same graph, conjugate twiddles.
-    # No shifts in the IFFT: the FFT's shifts already divided by N, so the IFFT's growth
-    # brings the signal back to full scale. (Shifting in both loses 6 dB per stage.)
+    # IFFT: no shifts, since the FFT already divided by N (shifting in both loses SQNR)
     Ynat = [Ypos[bitrev(k, n)] for k in range(N)]
     yinside, _ = dif_fixed(Ynat, inverse=True, shift=False)
     ypos = [(sat16(r), sat16(i)) for r, i in yinside]      # output port: back to 16 bits
     yfix = to_natural(to_complex(ypos))
-    # Floating-point reference with the same scaled filter response.
+    # float reference with the same scaled H
     yref = np.fft.ifft(np.fft.fft(to_complex(xq)) * Hs)
     snr2 = sqnr_db(yref, yfix)
     allok &= check(f"fixed cascade vs floating-point reference: {snr2:.1f} dB", snr2 > 40)
     nsat = sum(1 for p, q in zip(yinside, ypos) for c, d in zip(p, q) if c != d)
     allok &= check(f"no outputs clipped at the 16-bit port ({nsat} found)", nsat == 0)
 
-    # ---- 4b. cascade vectors, every frame back to back
-    # One file per block boundary, so a failing testbench points at one block.
+    # cascade vectors, one file per block boundary
     fft_t, naive_t, asap_t = cascade_schedules(N)
-    # The scheduler indexes butterflies by label. Sort by firing cycle for the port stream.
     run = sorted(range(half), key=lambda label: asap_t[-1][label])
-    # Each trace is indexed by butterfly label. Emit the implemented stages
-    # in firing order, preserving the full internal width on every boundary.
+    # ASAP stage outputs in firing order, full internal width
     stage_orders = [sorted(range(half), key=times.__getitem__) for times in asap_t[:5]]
     inverse_stage_files = [f"asap_stage{letter}_out" for letter in saved_stages[:len(stage_orders)]]
     inverse_stage_rows = [[] for _ in inverse_stage_files]
@@ -318,18 +309,15 @@ def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
                   for j, m in enumerate(run))
     allok &= check("ASAP output comes out as (y0, y_N/2), (y1, ...), natural order", natural)
 
-    # ---- 4c. timing: the cycle at which line 0 of each file appears, from OUR schedule.
-    # fft_model.schedule() follows the data dependencies through the graph, so these
-    # numbers come from our model, not from a formula in the paper. Cycle 0 = the
-    # first input line into fft.v. The testbenches measure the RTL and must hit these.
+    # timing: cycle at which line 0 of each file appears, from our schedule (not the paper).
+    # Cycle 0 = first input line into fft.v.
     first = [
         ("fft_out / hmul_out line 0 (FFT stage D, label 0)",     fft_t[-1][0]),
         ("reoc_out line 0 (naive IFFT stage A, label 0)",        naive_t[0][0]),
         ("naive_out line 0 (naive IFFT stage D, label 0)",       naive_t[-1][0]),
         ("cascade_out line 0 (ASAP IFFT stage D, first slot)",   asap_t[-1][run[0]]),
     ]
-    # the testbenches look for one offset per file, which only works if every
-    # file's lines come out on consecutive cycles. Check that here.
+    # each file's lines must come out on consecutive cycles
     one_per_cycle = (
         all(fft_t[-1][m] == fft_t[-1][0] + m for m in range(half)) and
         all(naive_t[0][j] == naive_t[0][0] + j for j in range(half)) and
@@ -344,11 +332,8 @@ def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
     for what, cyc in first:
         print(f"  timing  cycle {cyc:5d}  {what}")
 
-    # ---- 4d. board self-test ROMs for rtl/zedboard_capture_top.v, every frame back to back.
-    # One packed word per clock (top_re, top_im, bot_re, bot_im, MSB first), so a
-    # Verilog $readmemh loads a whole pair per address. fpga_info holds the row count
-    # and the first-output cycles from the schedule above, so the board wrapper has
-    # no expected number typed into it.
+    # board ROMs for rtl/zedboard_capture_top.v: one packed pair per line, MSB = top_re.
+    # fpga_info = row count and first-output cycles from the schedule above.
     def pack(pair, bits):
         mask, word = (1 << bits) - 1, 0
         for v in (pair[0][0], pair[0][1], pair[1][0], pair[1][1]):
@@ -377,7 +362,7 @@ def main(N=16, stage_vectors=False, *, unity_filter=False, output_dir=None):
     allok &= check("board ROMs hold every frame of fft_in, fft_out, asap_out and naive_out",
                    all(len(x) == len(frames) * half for x in (fft_in, fft_out, asap_out, naive_out)))
 
-    # ---- 5. round trip on the files
+    # read the files back
     def read_hex(path, bits=DATA_BITS):
         rows = []
         for line in open(path):

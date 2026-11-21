@@ -1,34 +1,28 @@
-// ZedBoard self-test for one cascade; USE_ASAP selects it at elaboration.
-// One debounced press plays every model frame back to back into the cascade and
-// checks, on every clock, the FFT output and the final output against the model:
-// the data, and that each valid is high exactly on the cycles the model predicts.
-// No expected number is typed in here. fpga_info_N<N>.mem (from model/fft_fixed.py)
-// gives the row count and the model's first-output cycles; the other fpga_*_N<N>.mem
-// files give the data. LEDs stay latched until the next accepted press.
-// The first frame (N/2 rows, or N rows for two channels) is kept for the processor to read
-// over AXI GPIO. ILA: trigger on in_valid; capture cycle, fft_valid/fft_pair,
-// out_valid/ifft_pair, mismatch.
+// ZedBoard self-test. A button press plays all model frames into the cascade and checks,
+// every clock, the FFT output and the final output against the model, including that
+// each valid is high exactly on the model's cycles. Row count and expected cycles come
+// from fpga_info_N<N>.mem. LD0 = pass, LD1 = fail. The first frame is kept for AXI GPIO readout.
 module zedboard_capture_top #(
     parameter N = 16,
     parameter USE_ASAP = 1,
-    parameter MAX_FRAMES = 16,             // ROM capacity in frames, not a test value
+    parameter MAX_FRAMES = 16,             // ROM capacity in frames
     parameter DEBOUNCE_BITS = 20,
     parameter INTERLEAVED = 0
 ) (
     input clk,
     input start_btn,
     input [$clog2(INTERLEAVED ? N : N/2)+3:0] read_control, // {ack, stream, row, component}
-    output [31:0] read_data,               // AXI GPIO channel 2; both channels use clk
+    output [31:0] read_data,               // AXI GPIO channel 2
     output reg pass_led = 0,
     output reg fail_led = 0
 );
     localparam P     = INTERLEAVED ? N : N / 2; // rows per capture
-    localparam B     = $clog2(P);          // pair address bits
-    localparam DEPTH = MAX_FRAMES * P;     // ROM rows
+    localparam B     = $clog2(P);
+    localparam DEPTH = MAX_FRAMES * P;
     localparam AW    = $clog2(DEPTH);
-    localparam CW    = $clog2(DEPTH + 4*N);// cycle counter; info_ok checks the run fits
+    localparam CW    = $clog2(DEPTH + 4*N);
 
-    // ---------------- start button: synchronize, debounce, one pulse per press
+    // start button: synchronise, debounce, one pulse per press
     (* ASYNC_REG = "TRUE" *) reg [1:0] button_sync = 0;
     reg button_down = 0;
     reg [DEBOUNCE_BITS-1:0] debounce_count = 0;
@@ -44,12 +38,12 @@ module zedboard_capture_top #(
             debounce_count <= debounce_count + 1'b1;
     end
 
-    // ---------------- ROMs from the fixed-point reference vectors
+    // ROMs written by model/fft_fixed.py
     reg [15:0] info [0:3];                 // rows, FFT first, ASAP first, naive first
     reg [63:0] stimulus_rom [0:DEPTH-1];
     reg [67:0] fft_rom      [0:DEPTH-1];
     reg [63:0] ifft_rom     [0:DEPTH-1];
-    // One literal file name per size (a ?: chain of names pads the shorter ones).
+    // one literal file name per size (see stage.v)
     generate
         if (INTERLEAVED) begin : roms_interleaved
             initial begin
@@ -130,19 +124,16 @@ module zedboard_capture_top #(
     wire [15:0] rows       = info[0];
     wire [15:0] fft_first  = info[1];
     wire [15:0] ifft_first = USE_ASAP ? info[2] : info[3];
-    wire [16:0] done_cycle = ifft_first + rows;      // first drain cycle after the last output
+    wire [16:0] done_cycle = ifft_first + rows;      // first cycle after the last output
     wire info_ok = rows != 0 && rows <= DEPTH && rows[B-1:0] == 0 &&
                    fft_first < ifft_first && done_cycle < (1 << CW);
 
-    // ---------------- run control
+    // cascade is held in reset while idle; cycle 0 = first input after the press
     reg running = 0;
     reg [CW-1:0] cycle = 0;
-    // The cascade is held in synchronous reset while idle. Cycle 0 is the first
-    // input, on the clock right after the start edge releases that reset.
     wire in_valid = running && cycle < rows;
 
-    // ROMs are read one clock ahead (registered read, so they can map to block RAM).
-    // While idle the next cycle is 0, so row 0 is waiting when the run starts.
+    // ROMs are read one clock ahead so they map to block RAM
     wire [CW-1:0] next_cycle = running ? cycle + 1'b1 : {CW{1'b0}};
     wire stim_hit = next_cycle < rows;
     wire fft_hit  = next_cycle >= fft_first  && next_cycle - fft_first  < rows;
@@ -202,22 +193,21 @@ module zedboard_capture_top #(
         end
     endgenerate
 
-    // ---------------- checker: every pair of every frame, and valid on every cycle
+    // checker: data and valid, every cycle
     wire expect_fft  = running && cycle >= fft_first  && cycle - fft_first  < rows;
     wire expect_ifft = running && cycle >= ifft_first && cycle - ifft_first < rows;
     wire mismatch = (fft_valid != expect_fft) || (out_valid != expect_ifft) ||
                     (expect_fft && fft_pair != fft_expect) ||
                     (expect_ifft && ifft_pair != ifft_expect);
 
-    // ---------------- first frame kept for readout (independent write ports, so the
-    // last FFT pair and the first IFFT pair may arrive together)
+    // first frame, kept for readout
     reg [67:0] fft_capture  [0:P-1];
     reg [63:0] ifft_capture [0:P-1];
     reg [B:0] fft_count = 0, ifft_count = 0;
     reg ready = 0;
     wire ack = read_control[B+3];
     wire [B-1:0] read_row = read_control[B+1:2];
-    wire [1:0] field = 2'd3 - read_control[1:0];    // top real is the MSB field
+    wire [1:0] field = 2'd3 - read_control[1:0];
     wire [67:0] fft_word  = fft_capture[read_row];
     wire [63:0] ifft_word = ifft_capture[read_row];
     wire [16:0] sample = read_control[B+2] ? {1'b0, ifft_word[field*16 +: 16]}
@@ -235,7 +225,7 @@ module zedboard_capture_top #(
                 cycle      <= 0;
                 pass_led   <= 0;
                 fail_led   <= !info_ok;
-                running    <= info_ok;       // bad ROM contents: FAIL without running
+                running    <= info_ok;       // bad ROM contents: fail without running
             end
         end else begin
             if (fft_valid && fft_count < P) begin
@@ -248,7 +238,7 @@ module zedboard_capture_top #(
             end
             if (mismatch)
                 fail_led <= 1;
-            // Include the first drain cycle: both valid signals must be low again.
+            // one extra cycle so both valids must be low again
             if (cycle == done_cycle) begin
                 ready    <= 1;
                 pass_led <= !fail_led && !mismatch;

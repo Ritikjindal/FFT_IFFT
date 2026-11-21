@@ -1,5 +1,5 @@
-// ASAP test tops use the same FFT stimulus, multiplier and output checks.
-// Run from the repository root. Select N=16 (default) or N=64.
+// Shared stage-by-stage testbench for the ASAP IFFT (used by the _abc, _abcd, _abcde tops).
+// Run from the repo root. N = 16 (default) or 64.
 `timescale 1ns/1ps
 module tb_ifft_asap_ab #(parameter N = 16);
     tb_ifft_asap_path #(.N(N), .CHECK_C(0)) test();
@@ -41,7 +41,6 @@ module tb_ifft_asap_path;
         .out_valid(), .out_top_re(final_tr), .out_top_im(final_ti),
         .out_bot_re(final_br), .out_bot_im(final_bi));
 
-    // Observe the core's own data and valid pipeline at the selected boundary.
     assign out_valid = dut.valid_pipe[OFFSET-1];
     generate
         if (S == $clog2(N)-1) begin : last_stage
@@ -64,7 +63,7 @@ module tb_ifft_asap_path;
         if (!fd_in || !fd_ref) $fatal(1, "Missing vector file for stage %s, N=%0d", STAGE_NAME, N);
         $readmemh({"vectors/timing_N", SIZE_TAG, ".hex"}, timing);
         if ((^timing[0]) === 1'bx) $fatal(1, "Missing FFT timing");
-        case (STAGE_NAME)  // cumulative delays from A, which shares FFT valid
+        case (STAGE_NAME)  // delay from stage A
             "B": first_out = timing[0] + 1;
             "C": first_out = timing[0] + 3;
             "D": first_out = timing[0] + 7;

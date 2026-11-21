@@ -1,4 +1,4 @@
-// Extend the public-port regression with a full-width check before saturation.
+// tb_cascade_asap plus a check of the 17-bit IFFT values before saturation.
 `timescale 1ns/1ps
 module tb_ifft_asap_core #(parameter N = 16);
     tb_cascade_asap #(.N(N)) test();
@@ -6,8 +6,6 @@ module tb_ifft_asap_core #(parameter N = 16);
     wire [67:0] raw = {test.inverse_dc.yt_re, test.inverse_dc.yt_im,
                        test.inverse_dc.yb_re, test.inverse_dc.yb_im};
 
-    // A DC-only spectrum becomes a constant complex time-domain frame.
-    // Compare the original 17-bit values even when both port outputs clip.
     always @(posedge test.clk) begin
         if (test.rst) checked = 0;
         else if (test.dc_out_valid) begin

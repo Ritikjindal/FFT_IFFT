@@ -1,8 +1,5 @@
-// Baseline IFFT wrapper tests (run from the repository root).
-// 1. reoc_out vectors -> IFFT alone -> naive_out, all frames.
-// 2. hmul_out vectors -> REOC -> IFFT -> naive_out, all frames.
-// 3. DC-only spectra: known constant inverse outputs, including clipping.
-// Measure output offsets from data; compare them with the model timing file.
+// Testbench for rtl/ifft_naive.v: (1) alone, fed reoc_out; (2) behind the REOC, fed
+// hmul_out; (3) DC-only spectra to test output saturation. Run from the repo root:
 // iverilog -g2012 -s tb_ifft_naive -o sim_ifft tb/tb_ifft_naive.v rtl/ifft_naive.v rtl/reoc.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v
 // vvp sim_ifft
 `timescale 1ns/1ps
@@ -14,7 +11,7 @@ module tb_ifft_naive;
     localparam CB = $clog2(P);
     localparam MAXL = 4096;
     localparam MAXD = 2*N;
-    localparam EDGE_FRAMES = 8;                    // explicitly defined stimuli below
+    localparam EDGE_FRAMES = 8;
 
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
@@ -81,8 +78,7 @@ module tb_ifft_naive;
         end
     endtask
 
-    // A DC-bin-only spectrum with value A has unnormalized inverse y[n] = A
-    // for every n. These cases exercise sign, exact limits, and both clip edges.
+    // DC-only spectrum A gives y[n] = A for every n; covers both saturation edges
     function signed [W-1:0] dc_re(input integer frame);
         case (frame)
             0: dc_re = 12345;  1: dc_re = 0;
@@ -124,8 +120,8 @@ module tb_ifft_naive;
                 $fatal(1, "Unknown/missing vector word %0d", i);
         for (i = 0; i < 4; i = i + 1)
             if (^timing[i] === 1'bx) $fatal(1, "Unknown/missing timing word %0d", i);
-        model1 = timing[2] - timing[1]; // IFFT alone, relative to its own input
-        model2 = timing[2] - timing[0]; // REOC + IFFT, relative to H-multiply output
+        model1 = timing[2] - timing[1]; // IFFT alone
+        model2 = timing[2] - timing[0]; // REOC + IFFT
 
         m = 0; at_re = 0; at_im = 0; ab_re = 0; ab_im = 0;
         ht_re = 0; ht_im = 0; hb_re = 0; hb_im = 0;
@@ -158,7 +154,7 @@ module tb_ifft_naive;
         if (good1 != lines || good2 != lines || d1 != model1 || d2 != model2 || badlab1 != 0 || badlab2 != 0)
             $fatal(1, "FAIL: IFFT data, timing, or labels differ from model");
 
-        // Reset and restart the standalone DUT with directed spectra.
+        // part 3: DC spectra
         rst = 1;
         @(negedge clk); @(negedge clk);
         rst = 0;

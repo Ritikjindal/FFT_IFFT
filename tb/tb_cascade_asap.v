@@ -1,4 +1,4 @@
-// Run from the repo root. Select tb_cascade_asap (16) or tb_cascade_asap_<N> for larger sizes.
+// Testbench for rtl/cascade_asap.v. Top module tb_cascade_asap (N = 16) or tb_cascade_asap_<N>.
 `timescale 1ns/1ps
 module tb_cascade_asap #(parameter N = 16);
     localparam P = N/2;
@@ -13,8 +13,7 @@ module tb_cascade_asap #(parameter N = 16);
         .out_valid(out_valid), .out_top_re(ot_re), .out_top_im(ot_im),
         .out_bot_re(ob_re), .out_bot_im(ob_im));
 
-    // Drive the inverse directly for the clamp test. A DC-only spectrum
-    // produces the same complex value on every output of an unscaled IFFT.
+    // output saturation test: a DC-only spectrum gives the same value on every output
     reg dc_valid = 0;
     reg [$clog2(P)-1:0] dc_slot = 0;
     reg signed [16:0] dc_re = 0, dc_im = 0;
@@ -46,7 +45,7 @@ module tb_cascade_asap #(parameter N = 16);
         fd_ref = $fopen(vector_path, "r");
         if (!fd_in || !fd_ref) $fatal(1, "Cannot open cascade vectors");
 
-        // Interrupt an active stream and restart the vector run at slot zero.
+        // reset in the middle of a stream first
         repeat (2) @(negedge clk);
         rst = 0; in_valid = 1; it_re = 123; ib_im = -456;
         repeat (first + 3) @(negedge clk);

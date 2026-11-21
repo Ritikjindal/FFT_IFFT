@@ -1,23 +1,14 @@
 """
 Two-channel interleaved FFT-IFFT cascade (Proposed II, Section 3 of the paper).
 
-Two independent signals x and y come in on the two lanes, one sample of each
-per clock: top lane = channel X, bottom lane = channel Y. A DSD with N/2 delays
-turns that into whole N/2-pair frames, X frame first, then Y frame. From there the
-FFT, the H multiply, the REOC and both IFFTs are the same blocks as the
-single-channel cascade, they just see X and Y frames take turns. A second N/2 DSD
-at the end puts each channel back on its own lane.
+Top lane = channel X, bottom lane = channel Y, one sample each per clock. A DSD of N/2
+turns that into X and Y frames taking turns; a second N/2 DSD at the end separates them.
 
-This file does three things, for any N:
-  1. Works out the cycle every butterfly fires for both channels, from the data
-     dependencies (same rule as fft_model.schedule(), with both channels sharing one
-     butterfly per stage), and the cycle the de-interleaved outputs leave.
-  2. Computes the bit-exact data with the fixed-point functions in fft_fixed.py.
-  3. Writes the interleaved test vectors and the timing file the testbench checks.
+  1. Schedule for both channels sharing one butterfly per stage, and the output cycle.
+  2. Bit-exact data, using the functions in fft_fixed.py.
+  3. Test vectors and the timing file for tb_cascade_il.v.
 
-The H ROM is read back from vectors/h_rom_N<N>.hex, the file the RTL loads, so
-run fft_fixed.py for the same N first. Paper numbers (Fig. 4) are only compared
-against, never used.
+Reads vectors/h_rom_N<N>.hex, so run fft_fixed.py for the same N first.
 
 Run:  python3 model/fft_interleaved.py        (N = 16)
       python3 model/fft_interleaved.py 1024
@@ -45,7 +36,7 @@ from fft_fixed import (dif_fixed, cmult_q15, sat16, test_frames, write_pairs, h1
 CHANNELS = ("X", "Y")
 
 
-# ------------------------------------------------ timing
+# timing
 def schedule_il(N, ready, order):
     """Cycle each butterfly fires when two channels share the hardware.
     ready[ch][position] = cycle that value exists at the input of stage A.
@@ -110,8 +101,7 @@ def il_schedules(N):
     return fft_t, naive_t, asap_t, lanes
 
 
-# Fig. 4 of the paper, N = 16, label order 0..7: (X-channel red, Y-channel blue).
-# Compared against, never used to build anything.
+# Fig. 4 of the paper, N = 16, label order 0..7 (X red, Y blue). Only compared against.
 PAPER_FIG4 = {
     "FFT":   [[(8 + j, 16 + j) for j in range(8)], [(12 + j, 20 + j) for j in range(8)],
               [(14 + j, 22 + j) for j in range(8)], [(15 + j, 23 + j) for j in range(8)]],
@@ -128,7 +118,7 @@ def as_pairs(t):
     return [[(t[0][s][l], t[1][s][l]) for l in range(len(t[0][s]))] for s in range(len(t[0]))]
 
 
-# ------------------------------------------------ data
+# data
 def read_rows(path, bits):
     rows = []
     for line in open(path):
@@ -154,7 +144,7 @@ def cascade_frame(xq, Hpos, N):
     return [(Xpos[a], Xpos[b]) for a, b in last], yport
 
 
-# ------------------------------------------------ main
+# main
 def main(N=16):
     n = int(math.log2(N))
     half = N // 2
@@ -163,7 +153,7 @@ def main(N=16):
     P = lambda name: os.path.join(vec, f"{name}_N{N}.hex")
     allok = True
 
-    # ---- 1. timing, from the data dependencies
+    # timing, from the data dependencies
     fft_t, naive_t, asap_t, lanes = il_schedules(N)
     print(f"Interleaved cascade, N = {N}: schedule from data dependencies")
     if N == 16:
@@ -176,8 +166,7 @@ def main(N=16):
         for s in range(n):
             print(f"    {STAGE_NAMES[s]}  " + " ".join(f"{t[0][s][l]:>4},{t[1][s][l]:<4}" for l in range(half)))
 
-    # every stream must leave one line per clock, X frame then Y frame right after it,
-    # so the testbench needs one start cycle per file
+    # each stream must leave one line per clock, so one start cycle per file is enough
     def run_of(t):
         order = sorted(range(half), key=lambda l: t[0][-1][l])
         return order, [t[ch][-1][l] for ch in (0, 1) for l in order]
@@ -192,9 +181,8 @@ def main(N=16):
     allok &= check("FFT output is in stage-D label order (what hmul and REOC expect)", fft_run == list(range(half)))
     port = {name: port_start(lanes[name]) for name in ("naive", "asap")}
 
-    # ---- 2. data. Same 11 frames as fft_fixed.py feed channel X; channel Y gets the
-    # same frames shifted by one, so every frame pair holds two different signals.
-    frames = test_frames(N, np.random.default_rng(7))     # identical to fft_fixed.py's frames
+    # channel X gets the fft_fixed.py frames, channel Y the same frames shifted by one
+    frames = test_frames(N, np.random.default_rng(7))     # same frames as fft_fixed.py
     F = len(frames)
     xs = [frames[f][1] for f in range(F)]
     ys = [frames[(f + 1) % F][1] for f in range(F)]
@@ -228,7 +216,7 @@ def main(N=16):
                 xpos, ypos_ = lanes[name][0][k][0], lanes[name][1][k][0]
                 rows.append((per_ch[0][1][xpos], per_ch[1][1][ypos_]))
 
-    # ---- 3. cross-checks against the single-channel vectors the RTL already passes
+    # cross-check against the single-channel vectors
     def frame_rows(rows, f):
         return rows[f * half:(f + 1) * half]
     allok &= check("every FFT frame equals the single-channel fft_out frame of the same signal", all(
@@ -246,7 +234,7 @@ def main(N=16):
     nv_order = [bitrev(pos, n) for pos, _ in lanes["naive"][0]]
     print(f"  naive port order on each lane: {nv_order if N <= 32 else str(nv_order[:8])[:-1] + ', ...]'}")
 
-    # the port really is the convolution, lane by lane (catches a swapped lane or order)
+    # each lane's output must be the convolution (catches swapped lanes)
     Hbin = np.zeros(N, dtype=complex)
     for p in range(N):
         Hbin[bitrev(p, n)] = complex(*Hpos[p]) / 32768.0
@@ -257,7 +245,7 @@ def main(N=16):
         snr = sqnr_db(ref, got)
         allok &= check(f"Proposed II {label} = circular convolution with H: {snr:.1f} dB", snr > 40)
 
-    # ---- 4. files
+    # files
     write_pairs(P("il_in"), il_in, fmt=h16)
     write_pairs(P("il_fft_out"), il_fft)
     write_pairs(P("il_asap_ifft"), il_asap_ifft, fmt=h16)

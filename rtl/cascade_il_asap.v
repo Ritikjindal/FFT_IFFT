@@ -1,17 +1,6 @@
-// rtl/cascade_il_asap.v
-// Proposed II: two-channel interleaved FFT-IFFT cascade with the ASAP IFFT
-// (Fig. 5, top + bottom of the paper). No REOC, no extra DSDs around H.
-//
-//   x_n, y_n -> fft_il (interleave DSD N/2 + FFT core) -> x H
-//            -> ifft_asap (DSDs 1, 2, ..., N/4) -> de-interleave DSD N/2 -> x lane, y lane
-//
-// Ports, 16-bit Q1.15:
-//   in_top  = channel X sample, in_bot  = channel Y sample, one each per clock
-//   out_top = channel X result, out_bot = channel Y result, natural order y_0 .. y_N-1
-// Both channels use the same H. Output scale is the H ROM's scale, as in cascade_asap.
-// Debug ports: fft_pair (17-bit FFT output) and ifft_pair (16-bit IFFT output
-// before de-interleaving), each with its valid, for the testbench.
-// Streaming contract as fft_il.v: first samples on the first clock after reset.
+// Proposed II: fft_il -> x H -> ASAP IFFT -> de-interleaving DSD (N/2).
+// Top lane = channel X, bottom lane = channel Y, in and out. Both share one H.
+// fft_pair and ifft_pair (before de-interleaving) are debug ports.
 module cascade_il_asap #(
     parameter N       = 16,
     parameter W       = 17,
@@ -34,7 +23,7 @@ module cascade_il_asap #(
     localparam S = $clog2(N);
     localparam P = N / 2;
 
-    // ifft_asap_core's delay from stage A to stage D: 1 + 2 + ... + N/4
+    // 1 + 2 + ... + N/4
     function integer asap_latency(input integer size);
         integer s;
         begin
@@ -56,13 +45,12 @@ module cascade_il_asap #(
         .out_valid(fft_valid), .out_lab(fft_lab), .out_phase(fft_phase),
         .out_top_re(ft_re), .out_top_im(ft_im), .out_bot_re(fb_re), .out_bot_im(fb_im));
 
-    // H depends only on the bin, so both channels share one ROM and one label
+    // H depends only on the bin, so both channels share it
     wire signed [W-1:0] ht_re, ht_im, hb_re, hb_im;
     hmul #(.N(N), .W(W), .HW(HW), .H_FILE(H_FILE)) filter_mul (
         .m(fft_lab), .in_top_re(ft_re), .in_top_im(ft_im), .in_bot_re(fb_re), .in_bot_im(fb_im),
         .out_top_re(ht_re), .out_top_im(ht_im), .out_bot_re(hb_re), .out_bot_im(hb_im));
 
-    // the ASAP IFFT takes the FFT's output order directly (Eq. 6)
     wire signed [15:0] it_re, it_im, ib_re, ib_im;
     ifft_asap #(.N(N), .W(W), .TW_W(TW_W), .TW_FILE(TW_FILE)) inverse (
         .clk(clk), .rst(rst), .in_valid(fft_valid), .m(fft_lab),
@@ -71,10 +59,8 @@ module cascade_il_asap #(
         .out_bot_re(ib_re), .out_bot_im(ib_im));
     assign ifft_pair = {it_re, it_im, ib_re, ib_im};
 
-    // Channel de-interleaving: the IFFT gives (y_j, y_j+N/2) pairs, X frame then
-    // Y frame. Crossed while a Y frame passes: x_j leaves the top N/2 cycles later
-    // together with y_j on the bottom, then x_j+N/2 with y_j+N/2.
-    wire [S-1:0] ifft_phase = fft_phase - IFFT_LAT;   // phase of the pair leaving the IFFT
+    // de-interleaving: crossed while a Y frame passes, so x_j and y_j leave together
+    wire [S-1:0] ifft_phase = fft_phase - IFFT_LAT;
     dsd #(.W(16), .D(P)) deinterleave (
         .clk(clk), .rst(rst), .swap(ifft_phase[S-1]),
         .in_top_re(it_re), .in_top_im(it_im), .in_bot_re(ib_re), .in_bot_im(ib_im),

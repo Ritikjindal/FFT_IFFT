@@ -1,5 +1,4 @@
-// Verify the FFT -> hmul -> ASAP stage A boundary, including the first valid cycle.
-// Run from the repository root with tb_ifft_asap_stage_a as the simulation top.
+// Checks FFT -> hmul -> ASAP stage A, data and first valid cycle. Run from the repo root.
 `timescale 1ns/1ps
 module tb_ifft_asap_stage_a;
     parameter N = 16;
@@ -32,7 +31,6 @@ module tb_ifft_asap_stage_a;
     assign {at_re, at_im, ab_re, ab_im} = {dut.g[0].folded.yt_re, dut.g[0].folded.yt_im,
                                            dut.g[0].folded.yb_re, dut.g[0].folded.yb_im};
 
-    // Read reference rows as the stream runs. Both intermediate streams are W bits per field.
     task check_pair(input integer fd, input integer row, input [4*W-1:0] got,
                     input [8*16-1:0] tap);
         reg [W-1:0] tr, ti, br, bi;
@@ -61,7 +59,7 @@ module tb_ifft_asap_stage_a;
         repeat (2) @(negedge clk);
         rst = 0;
         cycle = 0; sent = 0; checked = 0;
-        // Drain the FFT, then check the first idle cycle after the last frame.
+        // valid must drop right after the last frame
         while (cycle <= sent + first) begin
             fields = $fscanf(fd_in, "%h %h %h %h", it_re, it_im, ib_re, ib_im);
             in_valid = (fields == 4);

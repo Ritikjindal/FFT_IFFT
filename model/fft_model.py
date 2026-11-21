@@ -1,14 +1,12 @@
 """
-Float reference model of Parhi's low-latency FFT-IFFT cascade (ICASSP 2024).
+Floating-point model of Parhi's low-latency FFT-IFFT cascade (ICASSP 2024).
 
-Day 2 of the plan: floating point only. It does three things.
   1. Builds the radix-2 DIF flow graph with the paper's labels (A0..A7, B0..B7, ...).
-  2. Computes the FFT and the IFFT through that graph, butterfly by butterfly.
-  3. Works out the cycle each butterfly fires for the FFT, the naive IFFT and
-     the proposed ASAP IFFT, and checks them against Fig. 2 of the paper.
+  2. Computes the FFT and IFFT through that graph.
+  3. Works out the cycle each butterfly fires (FFT, naive IFFT, ASAP IFFT)
+     and checks it against Fig. 2 of the paper.
 
 Run:  python3 model/fft_model.py
-Every check prints PASS or FAIL. Tomorrow's fixed-point model reuses this structure.
 """
 import math
 import numpy as np
@@ -16,7 +14,7 @@ import numpy as np
 STAGE_NAMES = "ABCDEFGHIJ"   # enough letters for N up to 1024
 
 
-# ---------------------------------------------------------------- the graph
+# the graph
 def butterflies(N):
     """For each stage, the list of butterflies in the paper's label order.
     Each butterfly is (a, b): the two data positions it combines.
@@ -45,7 +43,7 @@ def bitrev(x, bits):
     return int(format(x, f"0{bits}b")[::-1], 2)
 
 
-# ---------------------------------------------------------------- the maths
+# the maths
 def dif_transform(v, inverse=False):
     """Run data through the DIF graph. Returns the values by position, so
     position p holds bin bitrev(p) (bit-reversed order), exactly like the hardware.
@@ -69,7 +67,7 @@ def to_natural(v):
     return np.array([v[bitrev(k, bits)] for k in range(N)])
 
 
-# ---------------------------------------------------------------- the timing
+# the timing
 def input_arrival(N):
     """Cycle each input sample reaches stage A, after the front DSD.
     Pairs (x_i, x_i+N/2) arrive in order: A_i's inputs are ready at cycle N/4 + i."""
@@ -116,8 +114,8 @@ def cascade_schedules(N):
     return fft_t, naive_t, asap_t
 
 
-# ---------------------------------------------------------------- checks
-# Red numbers from Fig. 2 of the paper, N = 16, in label order 0..7.
+# checks
+# Cycle numbers from Fig. 2 of the paper, N = 16, label order 0..7.
 PAPER_FIG2 = {
     "FFT":   [[4, 5, 6, 7, 8, 9, 10, 11], [8, 9, 10, 11, 12, 13, 14, 15],
               [10, 11, 12, 13, 14, 15, 16, 17], [11, 12, 13, 14, 15, 16, 17, 18]],

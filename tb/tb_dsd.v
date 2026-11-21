@@ -1,5 +1,4 @@
-// Testbench for rtl/dsd.v
-// Run from the repo root:
+// Testbench for rtl/dsd.v. Run from the repo root:
 //  iverilog -g2012 -o sim_dsd tb/tb_dsd.v rtl/dsd.v && vvp sim_dsd
 // Other sizes:  iverilog -g2012 -P tb_dsd.D=2 -o sim_dsd tb/tb_dsd.v rtl/dsd.v
 `timescale 1ns/1ps
@@ -9,12 +8,12 @@ module tb_dsd;
   localparam CYCLES = 6 * D + 4;
 
   reg clk = 0, rst = 1, swap = 0;
-  always #5 clk = ~clk;                        // one cycle = 10 ns
+  always #5 clk = ~clk;
 
   reg  signed [W-1:0] in_top, in_bot;
   wire signed [W-1:0] out_top_re, out_top_im, out_bot_re, out_bot_im;
 
-  // imaginary inputs are just the negative of the real ones, to test both lanes
+  // imaginary inputs = -real, so both parts are checked
   dsd #(.W(W), .D(D)) dut (
     .clk(clk), .rst(rst), .swap(swap),
     .in_top_re(in_top), .in_top_im(-in_top),
@@ -22,7 +21,7 @@ module tb_dsd;
     .out_top_re(out_top_re), .out_top_im(out_top_im),
     .out_bot_re(out_bot_re), .out_bot_im(out_bot_im));
 
-  // remember what went in each cycle, to work out what should come out
+  // input history, to work out the expected outputs
   reg signed [W-1:0] top_hist [0:CYCLES-1];
   reg signed [W-1:0] bot_hist [0:CYCLES-1];
   reg                crs_hist [0:CYCLES-1];
@@ -32,23 +31,22 @@ module tb_dsd;
   initial begin
     in_top = 0; in_bot = 0;
     @(negedge clk); @(negedge clk);
-    rst = 0;                                   // registers are all 0 now
+    rst = 0;
     $display(" cyc swap  in_top in_bot | out_top out_bot");
     for (t = 0; t < CYCLES; t = t + 1) begin
-      in_top = 1000 + t;                       // tag: "top input from cycle t"
-      in_bot = 2000 + t;                       // tag: "bottom input from cycle t"
+      in_top = 1000 + t;                       // tags the cycle it entered
+      in_bot = 2000 + t;
       swap  = (t / D) % 2;                    // D cycles straight, D crossed
       top_hist[t] = in_top; bot_hist[t] = in_bot; crs_hist[t] = swap;
       #1;
-      // bottom output: crossed -> top input right now (0 delay)
-      //                straight -> bottom input from D cycles ago
+      // bottom out: crossed = top input now, straight = bottom input D cycles ago
       if (swap)        want_bot = in_top;
       else if (t >= D)  want_bot = bot_hist[t-D];
       else              want_bot = 0;
-      // top output: whatever the switch sent upward D cycles ago
+      // top out: whatever the switch sent up D cycles ago
       if (t < D)                 want_top = 0;
-      else if (!crs_hist[t-D])   want_top = top_hist[t-D];      // top -> top, D
-      else if (t >= 2*D)         want_top = bot_hist[t-2*D];    // bottom -> top, 2D
+      else if (!crs_hist[t-D])   want_top = top_hist[t-D];
+      else if (t >= 2*D)         want_top = bot_hist[t-2*D];
       else                       want_top = 0;
       $display("%4d   %0d    %5d  %5d  |  %5d   %5d",
                t, swap, in_top, in_bot, out_top_re, out_bot_re);

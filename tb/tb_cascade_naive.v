@@ -1,13 +1,9 @@
-// Complete baseline cascade test. Run from the repository root:
+// Testbench for rtl/cascade_naive.v. Run from the repo root:
 // iverilog -g2012 -s tb_cascade_naive -o sim_cascade tb/tb_cascade_naive.v rtl/cascade_naive.v rtl/fft.v rtl/hmul.v rtl/reoc.v rtl/ifft_naive.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v
 // vvp sim_cascade
-// Optional +CAPTURE=<file> saves the first run's measured output for software checks.
-// All file lengths and expected timings come from vectors, not paper constants.
-// Select a project size with e.g. -Ptb_cascade_naive.N=256.
-// Optional TW_FILE and H_FILE parameters override the corresponding ROMs.
-// The vectors for that N must exist: python3 model/fft_fixed.py 256
-// Test twice: cold start, then reset during an active stream and restart with
-// the input frames rotated. The latter checks stale REOC data and valid flushing.
+// Other sizes: -Ptb_cascade_naive.N=256 (after python3 model/fft_fixed.py 256).
+// +CAPTURE=<file> saves the first run's output.
+// Two runs: a clean start, then a reset mid-stream and a restart with the frames rotated.
 `timescale 1ns/1ps
 module tb_cascade_naive;
     parameter N       = 16;
@@ -16,8 +12,8 @@ module tb_cascade_naive;
     localparam W = 17;
     localparam P = N/2;
     localparam CB = $clog2(P);
-    localparam MAXL = 32*P;                        // array capacity: up to 32 frames (not a test value)
-    localparam MAXD = 4*N;                         // latency search window
+    localparam MAXL = 32*P;                        // array capacity
+    localparam MAXD = 4*N;                         // latency search range
 
     reg clk = 0, rst = 1, in_valid = 0;
     always #5 clk = ~clk;
@@ -55,7 +51,7 @@ module tb_cascade_naive;
         end
     endtask
 
-    // Select an expected frame without changing its within-frame ordering.
+    // expected row k when the run starts at first_frame
     function integer row(input integer k, input integer first_frame);
         row = (k + first_frame*P) % lines;
     endfunction
@@ -88,7 +84,7 @@ module tb_cascade_naive;
                     $fatal(1, "Reset did not clear valid");
             end
             @(negedge clk);
-            rst = 0;                            // next task supplies cycle 0 now
+            rst = 0;
         end
     endtask
 
@@ -110,12 +106,10 @@ module tb_cascade_naive;
                 @(negedge clk);
             end
 
-            // Locate the data itself; do not use out_valid to decide what to check.
+            // find each tap's latency from the data, not from out_valid
             for (tap_no = 0; tap_no < 4; tap_no = tap_no + 1) begin
                 best_good = -1; best_d = 0;
-                // Count matching pairs from the start of the stream and stop at the
-                // first mismatch: a wrong offset fails within a pair or two, so large N
-                // stays fast. best_d is the offset with the longest matching run.
+                // stop at the first mismatch so large N stays fast
                 for (d = 0; d < MAXD; d = d + 1) begin
                     good = 0;
                     for (k = 0; k < lines && good == k; k = k + 1)
@@ -196,8 +190,7 @@ module tb_cascade_naive;
         reset_stream;
         run_stream(1, 0);
 
-        // Put new data in flight, then reset before draining it. The subsequent
-        // full run starts with a different frame, exposing stale-data mistakes.
+        // reset with data in flight, then rerun starting from a different frame
         reset_stream;
         for (c = 0; c < MAXD; c = c + 1) begin
             in_valid = 1; drive_row(c % lines);

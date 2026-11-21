@@ -1,5 +1,4 @@
-// Standalone LED build. Use zedboard_capture_top with AXI GPIO for UART readout.
-// ack is held high, so every finished run is released at once.
+// LED-only build of zedboard_capture_top (no AXI GPIO readout).
 module zedboard_selftest_top #(parameter N = 16, parameter USE_ASAP = 1) (
     input clk, start_btn,
     output pass_led, fail_led

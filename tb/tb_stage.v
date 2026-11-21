@@ -1,18 +1,16 @@
-// Testbench for rtl/stage.v: tests ONE stage of the N = 16 FFT, chosen by STAGE.
-// Line counts come from the vector files, not from a typed-in frame count.
-// Run from the repo root (STAGE 0 = A, 1 = B, 2 = C, 3 = D):
+// Testbench for rtl/stage.v: one stage of the N = 16 FFT (STAGE 0 = A ... 3 = D).
+// Run from the repo root:
 //   iverilog -g2012 -P tb_stage.STAGE=1 -o sim_stage tb/tb_stage.v rtl/stage.v rtl/butterfly.v rtl/cmult.v && vvp sim_stage
 `timescale 1ns/1ps
 module tb_stage;
-  parameter  STAGE   = 0;                          // which stage to test
+  parameter  STAGE   = 0;
   localparam W       = 17;
   localparam N       = 16;
   localparam TW_W    = 16;
   localparam SPAN    = N >> (STAGE + 1);           // pair distance: 8, 4, 2, 1
-  // Verilog can't build a parameter string from N, so the twiddle file sits here
-  // next to N. The line-count check below fails loudly if they don't match.
+  // must match N; the line-count check catches a mismatch
   localparam TW_FILE = "vectors/twiddle_A_N16.mem";
-  localparam MAXL    = 4096;                       // array size limit in lines, not a test value
+  localparam MAXL    = 4096;                       // array size limit
 
   reg  signed [W-1:0]    a_re, a_im, b_re, b_im;
   reg  [$clog2(N/2)-1:0] k;
@@ -24,7 +22,7 @@ module tb_stage;
 
   reg [W-1:0] vin  [0:4*MAXL-1];
   reg [W-1:0] vout [0:4*MAXL-1];
-  reg [8*64-1:0] fin, fout;                        // file names, built from STAGE and N
+  reg [8*64-1:0] fin, fout;
   integer i, label, lines, n_out, n_tw, errors = 0;
 
   // number of lines in a text file
@@ -54,8 +52,8 @@ module tb_stage;
     for (i = 0; i < lines; i = i + 1) begin
       a_re = vin[4*i];   a_im = vin[4*i+1];
       b_re = vin[4*i+2]; b_im = vin[4*i+3];
-      label = i % (N/2);                           // butterfly number within the frame
-      k     = (label % SPAN) << STAGE;             // k = (i mod span) x 2^s
+      label = i % (N/2);
+      k     = (label % SPAN) << STAGE;
       #1;
       if (top_re !== vout[4*i]   || top_im !== vout[4*i+1] ||
           bot_re !== vout[4*i+2] || bot_im !== vout[4*i+3]) begin

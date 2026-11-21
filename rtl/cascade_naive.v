@@ -1,18 +1,13 @@
-// rtl/cascade_naive.v
-// Complete baseline: FFT -> multiply by H -> REOC -> unnormalized IFFT.
-// Ports are signed 16-bit Q1.15; internal data uses W=17, Q2.15.
-// The output scale is the H ROM's scale, and pairs are in naive_out order.
-// Streaming contract: first pair immediately after synchronous reset; full
-// frames back to back, two complex samples per cycle. in_valid marks this
-// continuous stream and its end; it is not a stall/clock enable. To start a
-// new independent stream, reset first. N is a power of two >= 8, W >= 16.
+// Baseline cascade: FFT -> x H -> REOC -> naive IFFT. 16-bit ports, 17-bit inside.
+// First pair on the cycle after reset, frames back to back (in_valid is not a stall).
+// Reset before starting a new stream.
 module cascade_naive #(
     parameter N       = 16,
     parameter W       = 17,
     parameter TW_W    = 16,
     parameter HW      = 16,
-    parameter TW_FILE = "", // empty selects the project twiddle ROM for N
-    parameter H_FILE  = ""  // empty selects the project filter ROM for N
+    parameter TW_FILE = "",
+    parameter H_FILE  = ""
 ) (
     input                clk,
     input                rst,
@@ -26,7 +21,7 @@ module cascade_naive #(
     localparam P  = N/2;
     localparam CB = $clog2(P);
 
-    // Sum the core's interstage DSD delays, excluding the FFT pre-DSD.
+    // core.v DSD delays: N/4 + N/8 + ... + 1
     function integer core_latency(input integer size);
         integer s;
         begin
@@ -45,7 +40,7 @@ module cascade_naive #(
         end
     endfunction
 
-    // Same dependency constraint as reoc.v: C+j must be >= bitrev(j).
+    // same C as reoc.v
     function integer reorder_latency(input integer pairs);
         integer j;
         begin
@@ -92,8 +87,7 @@ module cascade_naive #(
         .out_top_re(out_top_re), .out_top_im(out_top_im),
         .out_bot_re(out_bot_re), .out_bot_im(out_bot_im));
 
-    // H multiplication and output saturation are combinational. Extend the
-    // FFT's valid delay by just REOC + IFFT; no data registers are added here.
+    // hmul and saturation are combinational, so only REOC + IFFT add delay
     reg [AFTER_FFT_LAT-1:0] vpipe;
     always @(posedge clk)
         vpipe <= rst ? {AFTER_FFT_LAT{1'b0}} : {vpipe[AFTER_FFT_LAT-2:0], fft_valid};

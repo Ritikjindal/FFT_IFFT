@@ -1,42 +1,36 @@
-// Testbench for rtl/reoc.v, in two parts. Expected cycles come from
-// vectors/timing_N16.hex (our model's schedule). Line counts come from the files.
-//   Part 1: REOC alone. hmul_out line c goes in on cycle c with m = c mod N/2.
-//           reoc_out must come out (timing[1] - timing[0]) cycles later.
-//   Part 2: fft.v -> hmul.v -> reoc.v, fed from fft_in, m from fft.v's out_lab.
-//           reoc_out must come out at cycle timing[1].
-//   Both parts also check REOC's out_lab: on output line i it must read
-//   i mod N/2, because the naive IFFT will use it as its stage A label.
+// Testbench for rtl/reoc.v. Expected cycles come from vectors/timing_N16.hex.
+//   Part 1: REOC alone, fed hmul_out. Part 2: fft.v -> hmul.v -> reoc.v.
+//   Both check the data, the latency and out_lab (must be i mod N/2).
 // Run from the repo root:
 //   iverilog -g2012 -o sim_reoc tb/tb_reoc.v rtl/reoc.v rtl/hmul.v rtl/fft.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_reoc
 `timescale 1ns/1ps
 module tb_reoc;
   localparam N       = 16;
   localparam W       = 17;
-  localparam P       = N / 2;            // lines per frame
+  localparam P       = N / 2;
   localparam CB      = $clog2(P);
-  // Verilog can't build a parameter string from N, so the ROM files sit here
-  // next to N. The line-count check below fails loudly if they don't match.
+  // must match N; the line-count check catches a mismatch
   localparam H_FILE  = "vectors/h_rom_N16.hex";
   localparam TW_FILE = "vectors/twiddle_A_N16.mem";
-  localparam MAXL    = 4096;             // array size limit in lines, not a test value
-  localparam MAXD    = 4 * N;            // latency search window: 0 .. 4N-1 cycles
+  localparam MAXL    = 4096;             // array size limit
+  localparam MAXD    = 4 * N;            // latency search range
 
   reg clk = 0, rst = 1, in_valid = 0;
   always #5 clk = ~clk;
 
-  reg [15:0]   vin  [0:4*MAXL-1];        // fft_in:   part 2 input
-  reg [W-1:0]  vy   [0:4*MAXL-1];        // hmul_out: part 1 input
-  reg [W-1:0]  vr   [0:4*MAXL-1];        // reoc_out: expected in both parts
-  reg [W-1:0]  cap1 [0:4*(MAXL+MAXD)-1]; // part 1: REOC output, every cycle
-  reg [W-1:0]  cap2 [0:4*(MAXL+MAXD)-1]; // part 2: REOC output, every cycle
-  reg [CB-1:0] lab1 [0:MAXL+MAXD-1];     // part 1: REOC out_lab, every cycle
-  reg [CB-1:0] lab2 [0:MAXL+MAXD-1];     // part 2: REOC out_lab, every cycle
-  reg [15:0]   tim  [0:3];               // timing file from fft_fixed.py
+  reg [15:0]   vin  [0:4*MAXL-1];        // fft_in
+  reg [W-1:0]  vy   [0:4*MAXL-1];        // hmul_out
+  reg [W-1:0]  vr   [0:4*MAXL-1];        // reoc_out
+  reg [W-1:0]  cap1 [0:4*(MAXL+MAXD)-1];
+  reg [W-1:0]  cap2 [0:4*(MAXL+MAXD)-1];
+  reg [CB-1:0] lab1 [0:MAXL+MAXD-1];
+  reg [CB-1:0] lab2 [0:MAXL+MAXD-1];
+  reg [15:0]   tim  [0:3];
   reg [8*64-1:0] fin, fy, fr, ftim;
   integer lines, n_in, n_y, n_h, n_tw, cyc, t_fft, t_reoc;
   integer c, d1, g1, d2, g2, lbad1, lbad2;
 
-  // ---------------- part 1 DUT: REOC alone, inputs driven by the testbench
+  // part 1 DUT
   reg  [CB-1:0]       m1;
   reg  signed [W-1:0] xt_re, xt_im, xb_re, xb_im;
   wire [CB-1:0]       j1;
@@ -47,7 +41,7 @@ module tb_reoc;
     .out_lab(j1),
     .out_top_re(r1t_re), .out_top_im(r1t_im), .out_bot_re(r1b_re), .out_bot_im(r1b_im));
 
-  // ---------------- part 2 DUT: fft.v -> hmul.v -> reoc.v
+  // part 2 DUT
   reg  signed [15:0]  it_re, it_im, ib_re, ib_im;
   wire                fv;
   wire [CB-1:0]       lab, j2;
@@ -69,8 +63,6 @@ module tb_reoc;
     .out_lab(j2),
     .out_top_re(r2t_re), .out_top_im(r2t_im), .out_bot_re(r2b_re), .out_bot_im(r2b_im));
 
-  // ---------------- helpers
-  // number of lines in a text file
   task count_lines(input [8*64-1:0] name, output integer n);
     integer fd;
     reg [8*128-1:0] ln;
@@ -83,7 +75,7 @@ module tb_reoc;
     end
   endtask
 
-  // does recorded cycle cy hold expected reoc_out line ln?  sel = 0: part 1, 1: part 2
+  // sel = 0: part 1, 1: part 2
   function match(input sel, input integer cy, input integer ln);
     begin
       if (sel) match = (cap2[4*cy]   === vr[4*ln])   && (cap2[4*cy+1] === vr[4*ln+1]) &&
@@ -93,7 +85,6 @@ module tb_reoc;
     end
   endfunction
 
-  // slide the expected lines over the recording, return the best offset
   task find_offset(input sel, output integer bd, output integer bg);
     integer d, gd, k;
     begin
@@ -133,7 +124,6 @@ module tb_reoc;
   endtask
 
   initial begin
-    // ---- 0. read the vectors, sizes taken from the files themselves
     $sformat(fin,  "vectors/fft_in_N%0d.hex",   N);
     $sformat(fy,   "vectors/hmul_out_N%0d.hex", N);
     $sformat(fr,   "vectors/reoc_out_N%0d.hex", N);
@@ -154,12 +144,12 @@ module tb_reoc;
     cyc = lines + MAXD;
     $display("REOC as built: C = %0d cycles, chain of %0d lines (%0d bits each)", dut1.C, dut1.DMAX, 4*W);
 
-    // ---- part 1: REOC alone (fft stays in reset meanwhile)
+    // part 1 (fft held in reset)
     m1 = 0; xt_re = 0; xt_im = 0; xb_re = 0; xb_im = 0;
     it_re = 0; it_im = 0; ib_re = 0; ib_im = 0;
     @(negedge clk);
     for (c = 0; c < cyc; c = c + 1) begin
-      m1 = c % P;                              // stage D label of hmul_out line c
+      m1 = c % P;
       if (c < lines) begin
         xt_re = vy[4*c];   xt_im = vy[4*c+1];
         xb_re = vy[4*c+2]; xb_im = vy[4*c+3];
@@ -172,9 +162,9 @@ module tb_reoc;
       @(negedge clk);
     end
 
-    // ---- part 2: fft -> hmul -> reoc, same timing as tb_fft
+    // part 2
     @(negedge clk); @(negedge clk);
-    rst = 0;                                   // cycle 0 starts now
+    rst = 0;
     for (c = 0; c < cyc; c = c + 1) begin
       if (c < lines) begin
         in_valid = 1;
@@ -188,7 +178,6 @@ module tb_reoc;
       @(negedge clk);
     end
 
-    // ---- results
     find_offset(0, d1, g1); check_lab(0, d1, lbad1);
     find_offset(1, d2, g2); check_lab(1, d2, lbad2);
 

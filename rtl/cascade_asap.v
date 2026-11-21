@@ -1,6 +1,4 @@
-// FFT -> multiply by H -> ASAP IFFT for N = 2^k, 4 <= k <= 10. Same input order and reset
-// contract as cascade_naive: first pair on cycle 0 after synchronous reset,
-// N/2 pairs per frame, complete frames back to back. Reset for a new stream.
+// Proposed I: FFT -> x H -> ASAP IFFT, N = 16 to 1024. Same input rules as cascade_naive.
 module cascade_asap #(
     parameter W = 17,
     parameter TW_W = 16,
@@ -20,8 +18,6 @@ module cascade_asap #(
     wire signed [W-1:0] ft_re, ft_im, fb_re, fb_im;
     assign fft_pair = {ft_re, ft_im, fb_re, fb_im};
     wire signed [W-1:0] ht_re, ht_im, hb_re, hb_im;
-
-    // An empty H_FILE lets hmul pick the project ROM for N.
 
     fft #(.N(N), .W(W), .TW_W(TW_W), .TW_FILE(TW_FILE)) forward (
         .clk(clk), .rst(rst), .in_valid(in_valid),

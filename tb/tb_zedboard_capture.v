@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-// Simulation-only file writer, using the same read addresses as the ARM application.
+// Simulates the board wrapper and reads the capture the same way the ARM app does.
 module tb_zedboard_capture #(parameter USE_ASAP = 1, N = 16, INTERLEAVED = 0);
     localparam CAPTURE_ROWS = INTERLEAVED ? N : N / 2;
     localparam STREAM_FIELDS = 4 * CAPTURE_ROWS;
@@ -32,7 +32,7 @@ module tb_zedboard_capture #(parameter USE_ASAP = 1, N = 16, INTERLEAVED = 0);
             if ({data[20],data[19],data[18],pass_led,fail_led} !==
                 {1'b1,(USE_ASAP != 0),3'b110}) $fatal(1, "Unexpected completion status");
             first_word = data[16:0];
-            press; // unread data must survive another button press
+            press; // unread capture must survive another press
             if (dut.running !== 0 || data[17] !== 1 || data[16:0] !== first_word)
                 $fatal(1, "Unread frame was released");
             if (USE_ASAP) fd = $fopen("capture_asap_sim.txt", "w");

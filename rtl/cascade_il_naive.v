@@ -1,17 +1,6 @@
-// rtl/cascade_il_naive.v
-// Baseline two-channel interleaved cascade (Fig. 5, top + middle of the paper):
-// the IFFT reuses the FFT's folding set, so it needs the REOC buffer in front.
-//
-//   x_n, y_n -> fft_il -> x H -> REOC -> ifft_naive (DSDs N/4, ..., 1)
-//            -> de-interleave DSD N/2 -> x lane, y lane
-//
-// Ports as cascade_il_asap.v. The output order on each lane is bit-reversed
-// within each half frame (the paper's "N/2 bit reversed order"); the model writes
-// the exact order into vectors/il_naive_out_N<N>.hex.
-// REOC works on whole N/2-pair frames, so it handles X and Y frames alike.
-// The paper also mentions two more DSDs around the H multiply in this baseline;
-// they are not drawn in Fig. 5 and are not needed here, because the FFT already
-// emits whole channel frames. See docs/interleaved.md.
+// Interleaved baseline: fft_il -> x H -> REOC -> naive IFFT -> de-interleaving DSD (N/2).
+// Ports as cascade_il_asap.v. Output order is in vectors/il_naive_out_N<N>.hex.
+// No extra DSDs around H (not in Fig. 5, not needed; see docs/interleaved.md).
 module cascade_il_naive #(
     parameter N       = 16,
     parameter W       = 17,
@@ -35,7 +24,7 @@ module cascade_il_naive #(
     localparam P  = N / 2;
     localparam CB = $clog2(P);
 
-    // core.v's delay from stage A to stage D: N/4 + N/8 + ... + 1
+    // N/4 + N/8 + ... + 1
     function integer core_latency(input integer size);
         integer s;
         begin
@@ -54,7 +43,7 @@ module cascade_il_naive #(
         end
     endfunction
 
-    // same dependency rule as reoc.v: C + j must be >= bitrev(j)
+    // same C as reoc.v
     function integer reorder_latency(input integer pairs);
         integer j;
         begin
@@ -99,13 +88,12 @@ module cascade_il_naive #(
         .out_top_re(it_re), .out_top_im(it_im), .out_bot_re(ib_re), .out_bot_im(ib_im));
     assign ifft_pair = {it_re, it_im, ib_re, ib_im};
 
-    // the FFT's valid, delayed through REOC and the IFFT (both add no other cycles)
     reg [AFTER_FFT_LAT-1:0] ipipe;
     always @(posedge clk)
         ipipe <= rst ? {AFTER_FFT_LAT{1'b0}} : {ipipe[AFTER_FFT_LAT-2:0], fft_valid};
     assign ifft_valid = ipipe[AFTER_FFT_LAT-1];
 
-    // channel de-interleaving, crossed while a Y frame leaves the IFFT
+    // de-interleaving, crossed while a Y frame leaves the IFFT
     wire [S-1:0] ifft_phase = fft_phase - AFTER_FFT_LAT;
     dsd #(.W(16), .D(P)) deinterleave (
         .clk(clk), .rst(rst), .swap(ifft_phase[S-1]),

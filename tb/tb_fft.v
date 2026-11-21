@@ -1,20 +1,16 @@
-// Testbench for rtl/fft.v: streams all test frames back to back.
-// The latency is MEASURED from the data, not taken from out_valid or a formula,
-// and it must equal the cycle our model's schedule gives (vectors/timing_N16.hex,
-// written by fft_fixed.py from fft_model.schedule()). The paper's number is only
-// printed next to it for comparison. Line counts come from the vector files.
+// Testbench for rtl/fft.v: all test frames back to back. Latency is measured from the
+// data and must equal the model's timing file; the paper's number is only printed.
 // Run from the repo root:
 //   iverilog -g2012 -o sim_fft tb/tb_fft.v rtl/fft.v rtl/core.v rtl/stage.v rtl/butterfly.v rtl/cmult.v rtl/dsd.v && vvp sim_fft
 `timescale 1ns/1ps
 module tb_fft;
   localparam N       = 16;
   localparam W       = 17;
-  // Verilog can't build a parameter string from N, so the twiddle file sits here
-  // next to N. The line-count check below fails loudly if they don't match.
+  // must match N; the line-count check catches a mismatch
   localparam TW_FILE = "vectors/twiddle_A_N16.mem";
-  localparam MAXL    = 4096;             // array size limit in lines, not a test value
-  localparam MAXD    = 2 * N;            // look for the output anywhere in 0 .. 2N-1 cycles
-  localparam PAPER_FIG2A = 11;           // Fig. 2(a), N = 16 only. Printed, never checked.
+  localparam MAXL    = 4096;             // array size limit
+  localparam MAXD    = 2 * N;            // latency search range
+  localparam PAPER_FIG2A = 11;           // printed only, never checked
 
   reg clk = 0, rst = 1, in_valid = 0;
   always #5 clk = ~clk;
@@ -29,11 +25,11 @@ module tb_fft;
     .out_valid(out_valid), .out_lab(),
     .out_top_re(ot_re), .out_top_im(ot_im), .out_bot_re(ob_re), .out_bot_im(ob_im));
 
-  reg [15:0]  vin  [0:4*MAXL-1];        // 16-bit: the input port
-  reg [W-1:0] vout [0:4*MAXL-1];        // 17-bit: expected FFT output
-  reg [W-1:0] cap  [0:4*(MAXL+MAXD)-1]; // what actually came out, every cycle
-  reg         vcap [0:MAXL+MAXD-1];     // out_valid, every cycle
-  reg [15:0]  tim  [0:3];               // timing file: line 0 = FFT first output cycle
+  reg [15:0]  vin  [0:4*MAXL-1];
+  reg [W-1:0] vout [0:4*MAXL-1];
+  reg [W-1:0] cap  [0:4*(MAXL+MAXD)-1]; // output on every cycle
+  reg         vcap [0:MAXL+MAXD-1];
+  reg [15:0]  tim  [0:3];               // line 0 = FFT first output cycle
   reg [8*64-1:0] fin, fout, ftim;
   integer lines, n_out, n_tw, cyc, expect_first;
   integer c, d, i, good, best_d, best_good, shown, vbad, vcount;
@@ -58,7 +54,7 @@ module tb_fft;
   endfunction
 
   initial begin
-    // ---- 0. read the vectors, sizes taken from the files themselves
+    // sizes come from the files
     $sformat(fin,  "vectors/fft_in_N%0d.hex",  N);
     $sformat(fout, "vectors/fft_out_N%0d.hex", N);
     $sformat(ftim, "vectors/timing_N%0d.hex",  N);
@@ -75,9 +71,9 @@ module tb_fft;
     cyc = lines + MAXD;
     it_re = 0; it_im = 0; ib_re = 0; ib_im = 0;
     @(negedge clk); @(negedge clk);
-    rst = 0;                                   // cycle 0 starts now
+    rst = 0;                                   // cycle 0
 
-    // ---- 1. run: feed the inputs, record EVERY output (valid or not)
+    // feed inputs, record every output whether valid or not
     for (c = 0; c < cyc; c = c + 1) begin
       if (c < lines) begin
         in_valid = 1;
@@ -91,7 +87,7 @@ module tb_fft;
       @(negedge clk);
     end
 
-    // ---- 2. measure the latency: slide the expected output over the recording
+    // latency = offset where the expected output matches the recording
     best_d = 0; best_good = -1;
     for (d = 0; d < MAXD; d = d + 1) begin
       good = 0;
@@ -100,7 +96,7 @@ module tb_fft;
     end
     $display("best offset %0d cycles: %0d of %0d lines bit-exact", best_d, best_good, lines);
 
-    if (best_good < lines) begin               // show where it went wrong (first 5)
+    if (best_good < lines) begin               // show the first 5 mismatches
       shown = 0;
       for (i = 0; i < lines && shown < 5; i = i + 1)
         if (!match(best_d + i, i)) begin
@@ -112,7 +108,7 @@ module tb_fft;
         end
     end
 
-    // ---- 3. check out_valid against the MEASURED latency
+    // out_valid must agree with the measured latency
     vbad = 0; vcount = 0;
     for (c = 0; c < cyc; c = c + 1) begin
       if (vcap[c]) vcount = vcount + 1;
@@ -120,7 +116,6 @@ module tb_fft;
     end
     $display("out_valid high on %0d cycles, %0d cycles disagree with the data", vcount, vbad);
 
-    // ---- 4. compare with our model's schedule (checked) and the paper (printed)
     $display("measured first output: cycle %0d   our model's schedule: cycle %0d", best_d, expect_first);
     if (N == 16) $display("(paper Fig. 2(a), for comparison only: cycle %0d)", PAPER_FIG2A);
     if (best_good == lines && best_d == expect_first && vbad == 0)

@@ -1,10 +1,8 @@
-// Complete ASAP inverse for powers of two from 16 through 1024. The hmul slot m advances
-// modulo N/2 every clock, including drain. Output slot j carries
-// y[j] and y[j+N/2], both signed Q1.15.
+// ASAP IFFT with 16-bit output. Output slot j carries y[j] and y[j+N/2] (natural order).
 module ifft_asap #(
-    parameter W = 17,               // internal width, W >= 16
+    parameter W = 17,
     parameter TW_W = 16,
-    parameter TW_FILE = "",         // empty selects the matching project ROM
+    parameter TW_FILE = "",
     parameter N = 16
 ) (
     input clk, rst, in_valid,
@@ -21,7 +19,7 @@ module ifft_asap #(
         .out_valid(out_valid), .out_top_re(yt_re), .out_top_im(yt_im),
         .out_bot_re(yb_re), .out_bot_im(yb_im));
 
-    // Same Q1.15 port conversion as ifft_naive. Keep the fractional bits.
+    // same saturation as ifft_naive
     function signed [15:0] sat16(input signed [W-1:0] value);
         begin
             if      (value > 32767)  sat16 = 16'sh7fff;

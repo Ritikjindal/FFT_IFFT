@@ -1,5 +1,5 @@
-# Global synthesis runs from its own directory. Preserve the RTL's vectors/ paths.
-# Copy the common coefficient ROMs and stage the selected board test vectors.
+# Synthesis runs from its own directory: copy the ROMs and the selected board vectors
+# there so the RTL's vectors/ paths still resolve.
 if {![info exists capture_n]} {set capture_n 16}
 if {![info exists capture_mode]} {set capture_mode asap}
 if {![info exists vector_src]} {

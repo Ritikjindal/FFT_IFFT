@@ -3,14 +3,14 @@ import matplotlib.pyplot as plt
 
 N = 16
 x = np.random.randn(10)     # input signal, 10 samples
-h = np.random.randn(8)      # filter, 7 taps -> 10 + 7 - 1 = 16, fits in N
+h = np.random.randn(8)      # filter, 8 taps -> 10 + 8 - 1 = 17 > N, so one sample wraps
 
-# the hardware path: FFT -> multiply -> IFFT
+# FFT -> multiply -> IFFT
 X = np.fft.fft(x, N)        # zero-pads to 16
 H = np.fft.fft(h, N)
 y_fft = np.fft.ifft(X * H).real
 
-# the boring direct way
+# direct convolution
 y_direct = np.convolve(x, h)
 
 L = len(y_direct)
